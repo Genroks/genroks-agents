@@ -1,0 +1,24 @@
+# Build output
+/bin/
+/dist/
+
+# Local state and secrets (never commit)
+*.pem
+*.key
+*.p12
+*.pfx
+*.p8
+*.env
+.env*
+/state/
+
+# Editor and OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+
+# Go
+*.test
+*.out
+coverage.txt

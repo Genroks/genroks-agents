@@ -1,0 +1,16 @@
+{
+  "schema_version": "1",
+  "enrollment_token": "gae_EXAMPLEEXAMPLEEXAMPLEEXAMPLE0123456789",
+  "public_key": {
+    "algorithm": "ecdsa-p256",
+    "pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEexampleexampleexampleexampleexample\n-----END PUBLIC KEY-----\n"
+  },
+  "device": {
+    "hostname": "example-laptop",
+    "os_family": "linux",
+    "arch": "amd64",
+    "serial_number": "EXAMPLE-SERIAL-001",
+    "machine_id_hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+  },
+  "agent": { "version": "0.1.0" }
+}

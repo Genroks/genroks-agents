@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Genroks/genroks-agents/protocol/v1/report.schema.json",
+  "title": "Genroks agent scan report",
+  "description": "One scan result sent by the agent. The agent reports facts only. The backend decides whether a fact passes or fails, using the company policy.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "report_id", "device_id", "sent_at", "agent", "device", "scan", "observations"],
+  "properties": {
+    "schema_version": { "const": "1" },
+    "report_id": { "$ref": "#/$defs/uuid", "description": "Unique per report. The backend uses it for idempotent retries." },
+    "device_id": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Assigned by Genroks at enrollment. 'unenrolled' in local dry runs." },
+    "sent_at": { "type": "string", "format": "date-time" },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "commit": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hostname", "os"],
+      "properties": {
+        "hostname": { "type": "string", "minLength": 1, "maxLength": 253 },
+        "os": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["family", "name", "version", "arch"],
+          "properties": {
+            "family": { "enum": ["windows", "macos", "linux"] },
+            "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "build": { "type": "string", "maxLength": 64 },
+            "arch": { "enum": ["amd64", "arm64", "other"] }
+          }
+        },
+        "serial_number": { "type": "string", "maxLength": 128 },
+        "model": { "type": "string", "maxLength": 128 },
+        "machine_id_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of an app-specific string plus the OS machine id. The raw machine id never leaves the device." }
+      }
+    },
+    "scan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scan_id", "trigger", "context", "started_at", "completed_at"],
+      "properties": {
+        "scan_id": { "$ref": "#/$defs/uuid" },
+        "trigger": { "enum": ["initial", "scheduled", "manual", "retry"] },
+        "context": { "enum": ["system", "user"], "description": "system runs as root or SYSTEM. user runs inside the signed-in user's session." },
+        "started_at": { "type": "string", "format": "date-time" },
+        "completed_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "observations": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/observation" }
+    }
+  },
+  "$defs": {
+    "uuid": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "nullableInt": { "type": ["integer", "null"], "minimum": 0 },
+    "nullableBool": { "type": ["boolean", "null"] },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check_id", "collector_version", "collected_at", "status"],
+      "properties": {
+        "check_id": { "enum": ["disk_encryption", "screen_lock", "firewall", "endpoint_protection", "os_updates"] },
+        "collector_version": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "collected_at": { "type": "string", "format": "date-time" },
+        "status": { "enum": ["collected", "unsupported", "not_applicable", "error", "timeout", "permission_denied"] },
+        "error_category": { "enum": ["tool_missing", "command_failed", "parse_failed", "unexpected"] },
+        "value": { "type": "object" }
+      },
+      "allOf": [
+        {
+          "description": "Only a collected observation carries a value, and it must carry one.",
+          "if": { "properties": { "status": { "const": "collected" } } },
+          "then": { "required": ["value"] },
+          "else": { "not": { "required": ["value"] } }
+        },
+        {
+          "description": "An error observation names a coarse category.",
+          "if": { "properties": { "status": { "const": "error" } } },
+          "then": { "required": ["error_category"] }
+        },
+        {
+          "if": { "properties": { "check_id": { "const": "disk_encryption" }, "status": { "const": "collected" } } },
+          "then": { "properties": { "value": { "$ref": "#/$defs/diskEncryption" } } }
+        },
+        {
+          "if": { "properties": { "check_id": { "const": "screen_lock" }, "status": { "const": "collected" } } },
+          "then": { "properties": { "value": { "$ref": "#/$defs/screenLock" } } }
+        },
+        {
+          "if": { "properties": { "check_id": { "const": "firewall" }, "status": { "const": "collected" } } },
+          "then": { "properties": { "value": { "$ref": "#/$defs/firewall" } } }
+        },
+        {
+          "if": { "properties": { "check_id": { "const": "endpoint_protection" }, "status": { "const": "collected" } } },
+          "then": { "properties": { "value": { "$ref": "#/$defs/endpointProtection" } } }
+        },
+        {
+          "if": { "properties": { "check_id": { "const": "os_updates" }, "status": { "const": "collected" } } },
+          "then": { "properties": { "value": { "$ref": "#/$defs/osUpdates" } } }
+        }
+      ]
+    },
+    "diskEncryption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["encrypted", "protection"],
+      "properties": {
+        "encrypted": { "type": "boolean", "description": "The system volume is encrypted." },
+        "protection": { "enum": ["on", "off", "suspended", "partial", "unknown"] },
+        "method": { "type": "string", "maxLength": 32, "description": "For example bitlocker, filevault, luks, dm-crypt." },
+        "volumes": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["mount", "encrypted"],
+            "properties": {
+              "mount": { "type": "string", "maxLength": 64 },
+              "encrypted": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "screenLock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "timeout_seconds", "password_required", "grace_seconds"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "timeout_seconds": { "$ref": "#/$defs/nullableInt", "description": "Idle time before the screen locks. null when not determinable." },
+        "password_required": { "$ref": "#/$defs/nullableBool" },
+        "grace_seconds": { "$ref": "#/$defs/nullableInt", "description": "Delay after locking before a password is required." }
+      }
+    },
+    "firewall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "provider"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "provider": { "enum": ["windows_defender_firewall", "macos_application_firewall", "ufw", "firewalld", "nftables", "iptables", "unknown"] },
+        "profiles": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "enabled"],
+            "properties": {
+              "name": { "type": "string", "maxLength": 32 },
+              "enabled": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "endpointProtection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["products"],
+      "properties": {
+        "products": {
+          "type": "array",
+          "maxItems": 16,
+          "description": "Empty means nothing was detected, which is a valid result.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "kind", "running", "realtime_protection", "signature_age_days"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "vendor": { "type": "string", "maxLength": 64 },
+              "kind": { "enum": ["av", "edr", "both"] },
+              "running": { "$ref": "#/$defs/nullableBool" },
+              "realtime_protection": { "$ref": "#/$defs/nullableBool" },
+              "signature_age_days": { "$ref": "#/$defs/nullableInt" }
+            }
+          }
+        }
+      }
+    },
+    "osUpdates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["auto_updates_enabled", "pending_security_updates", "reboot_pending", "last_update_check_at"],
+      "properties": {
+        "auto_updates_enabled": { "$ref": "#/$defs/nullableBool" },
+        "pending_security_updates": { "$ref": "#/$defs/nullableInt" },
+        "reboot_pending": { "$ref": "#/$defs/nullableBool" },
+        "last_update_check_at": { "type": ["string", "null"], "format": "date-time" }
+      }
+    }
+  }
+}

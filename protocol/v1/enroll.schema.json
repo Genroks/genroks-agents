@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Genroks/genroks-agents/protocol/v1/enroll.schema.json",
+  "title": "Genroks agent enrollment",
+  "description": "Request and response for the one-time enrollment call. The token is single use and tied to one company by the server. The device key pair is generated on the device and the private key never leaves it.",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "enrollment_token", "public_key", "device", "agent"],
+      "properties": {
+        "schema_version": { "const": "1" },
+        "enrollment_token": { "type": "string", "pattern": "^gae_[A-Za-z0-9_-]{32,128}$", "description": "One-time token issued by Genroks. Only its hash is stored server side." },
+        "public_key": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["algorithm", "pem"],
+          "properties": {
+            "algorithm": { "const": "ecdsa-p256" },
+            "pem": { "type": "string", "maxLength": 512 }
+          }
+        },
+        "device": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["hostname", "os_family", "arch"],
+          "properties": {
+            "hostname": { "type": "string", "minLength": 1, "maxLength": 253 },
+            "os_family": { "enum": ["windows", "macos", "linux"] },
+            "arch": { "enum": ["amd64", "arm64", "other"] },
+            "serial_number": { "type": "string", "maxLength": 128 },
+            "machine_id_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          }
+        },
+        "agent": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version"],
+          "properties": { "version": { "type": "string", "minLength": 1, "maxLength": 64 } }
+        }
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device_id", "server_time", "scan_interval_seconds", "heartbeat_interval_seconds"],
+      "properties": {
+        "device_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "server_time": { "type": "string", "format": "date-time" },
+        "scan_interval_seconds": { "type": "integer", "minimum": 21600, "maximum": 604800, "description": "Bounded by the agent. The server can tune frequency, never trigger commands." },
+        "heartbeat_interval_seconds": { "type": "integer", "minimum": 3600, "maximum": 86400 }
+      }
+    }
+  }
+}
