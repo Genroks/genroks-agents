@@ -1,76 +1,52 @@
 # Progress
 
-The living tracker for this project. Update it in every working session: tick items, add open questions, link decisions. Last updated: 2026-12-10.
+Last updated: 2026-12-11.
 
-## Where we are
+## Status
 
-Foundation is in place: repository, license, documentation, decision records, protocol v1 schemas with validated examples, a collector framework with honest statuses, and the first Linux collector. The agent can run a local scan that prints a report. Nothing is sent anywhere yet.
+Alpha, for internal testing on Windows, macOS and Linux computers. The agent and the Genroks server side work end to end: install with one command, enrollment, daily signed reports, the computer's asset updated with Genroks' reading, exceptions, revoke and uninstall. Confirmed on Linux (Ubuntu); macOS and Windows checks follow vendor documentation and need the manual test plan ([testing.md](testing.md)).
 
 ## Done
 
-- [x] Separate repository, Apache-2.0, public-safe conventions ([ADR 0001](decisions/0001-separate-repository.md), [0004](decisions/0004-apache-2-license.md))
-- [x] Language and execution model decided ([0002](decisions/0002-go-native-collectors.md), [0003](decisions/0003-scheduled-execution.md), [0005](decisions/0005-facts-not-verdicts.md))
-- [x] Protocol v1 schemas (report, enroll, heartbeat) and examples, validated in tests
-- [x] Collector framework: per-collector timeout, panic safety, unknown never carries a value
-- [x] Allowlisted tool runner with output cap and minimal environment
-- [x] Linux `disk_encryption` collector (root volume on dm-crypt or LUKS)
-- [x] Linux device facts (OS release, model, serial where readable, hashed machine id)
-- [x] CLI: `version`, `scan`
-- [x] Cross-compile for Linux, macOS and Windows on amd64 and arm64 (about 3 MB each)
-- [x] CI: tests on three operating systems, format check, cross build, govulncheck
+### Agent (this repository)
+
+- Protocol v1: JSON Schemas, examples, signature test vector; Go types validated against them.
+- Five checks on three operating systems (see [checks.md](checks.md)), each with parser tests over real tool output; device facts with placeholder serial filtering and a hashed machine id.
+- Single privileged run that reads the signed-in user's settings (ADR 0007); a due scan waits up to 12 hours for a signed-in user.
+- Device key (ECDSA P-256) created at enrollment, every request signed (ADR 0006); clock offset correction; no redirects; TLS 1.2 or newer.
+- Hourly OS schedule (systemd timer, LaunchDaemon, Task Scheduler as SYSTEM); scans due every 24 hours plus jitter; heartbeat after 4 hours without contact; outbox of up to 10 reports; revoked devices stay idle.
+- Installer (`genroks-agent install`, update by running it again, `--reenroll`, `uninstall`) and `curl` and PowerShell bootstrap scripts with checksum verification (ADR 0008).
+- CI on all three operating systems, release workflow, `make dist`.
+- End-to-end test (`-tags e2e`) used by the contract test in genroks-v2.
+
+### Genroks server (genroks-v2)
+
+- Database: enrollment tokens (hash only), devices, reports, nonces; asset source "agent". Migration `20261210130000_endpoint_agent` (additive).
+- Agent API with schema validation, signature guard (exact bytes, 5 minute clock window, nonces, active devices only, company from the device), rate limits, errors in the protocol format.
+- Enrollment matches an earlier agent on the same computer, then the serial number, then creates an asset; assigns the named employee.
+- Reports stored once with the hash of their bytes; only the newest scan updates the asset.
+- Policy from facts to the asset's five settings (unknown stays unknown, with a reason); agent records count for 7 days; exceptions survive scans; people cannot overwrite agent readings.
+- Asset module: "Install agent" dialog with copyable commands, Agent label (and offline hint) per computer, agent readings with reasons and exceptions in the edit dialog, revoke.
+- Release files served by the API or redirected (`AGENT_DIST_DIR`, `AGENT_DOWNLOAD_BASE_URL`).
+- Tests: protocol contract, signatures, enrollment, replay and clock checks, ingestion, policy, downloads, and the contract test with the real agent.
 
 ## Next
 
-Milestone 1: **real checks on all three OS, local only**
-
-- [ ] Linux: `firewall`, `os_updates`, `screen_lock` (GNOME, KDE), `endpoint_protection`
-- [ ] macOS: device facts, `disk_encryption`, `firewall`, `os_updates`, `screen_lock`, `endpoint_protection`
-- [ ] Windows: device facts, `disk_encryption`, `firewall`, `os_updates`, `screen_lock`, `endpoint_protection`
-- [ ] Verify every method marked **(verify)** in [checks.md](checks.md) on a real or virtual machine
-- [ ] Measure idle and peak memory, CPU, scan duration, binary and payload size per OS
-
-Milestone 2: **talk to Genroks**
-
-- [ ] Sign off [ADR 0006](decisions/0006-device-identity-and-signed-requests.md) (device keys and signed requests)
-- [ ] `enroll`, key generation and protected local storage per OS
-- [ ] `report` and `heartbeat` with spool, backoff, jitter, idempotency
-- [ ] Platform side: provider, ingestion endpoints, device to Asset matching, employee link (plan lives with the platform)
-
-Milestone 3: **install and run by itself**
-
-- [ ] systemd units, launchd plists, Task Scheduler definitions in `packaging/`
-- [ ] Installers: MSI, pkg, deb, rpm, install script
-- [ ] Uninstall and revocation flow
-- [ ] Proxy support
-
-Milestone 4: **ship**
-
-- [ ] Code signing and notarization ([release-and-signing.md](release-and-signing.md))
-- [ ] Update mechanism decision and implementation
-- [ ] Employee transparency notice template, DPIA input
-- [ ] Threat model document
-- [ ] Before making the repository public: security contact, trademark note, history review
+1. Run the manual plan on the three test computers; turn every finding into a parser test and a fix; remove **(verify)** marks that are confirmed.
+2. Apply the migration on the shared test environment and test the install commands there.
+3. Code signing and notarization ([release-and-signing.md](release-and-signing.md)) before any customer computer.
+4. Windows screen lock through sleep and "require sign-in on wake".
+5. A device overview: agents per company, offline, outdated versions.
 
 ## Open questions
 
-| # | Question | Who | Notes |
-|---|---|---|---|
-| 1 | Device identity: signed requests or mutual TLS? | CTO | ADR 0006 proposes signed requests |
-| 2 | Update mechanism: package repositories, self-update, or both? | CTO | Undecided, see release doc |
-| 3 | Which asset source and off-premises rule apply to agent-reported computers? | Platform | Existing rule treats integration-sourced assets as off-premises, which is wrong for office laptops |
-| 4 | Security contact address for the public repository | Genroks | Needed before going public |
-| 5 | How are evidence fulfillment rules combined with agent tests? | Platform | Depends on the evidence engine decisions on the platform side |
-| 6 | Retention period for device reports | Genroks | Proposed in privacy doc |
-| 7 | BYOD: restricted collection profile? | Genroks | Policy question, not code |
-
-## Decision log
-
-| Date | Decision |
+| Question | Notes |
 |---|---|
-| 2026-12-10 | Separate repository, Apache-2.0, Go with native collectors, scheduled runs, facts not verdicts, signing deferred until the agent works |
-
-## Testing notes
-
-Developed on Linux. Windows and macOS builds and unit tests run in CI. Real behavior of BitLocker, FileVault and desktop screen lock needs virtual machines or real devices and is not yet verified.
-
-First local result worth noting: running the Linux collector on the author's laptop correctly reported the root volume as not encrypted.
+| Company-specific thresholds | Screen lock delay and signature age are Genroks defaults (15 minutes, 7 days). Configurable per company? Where in the UI? |
+| Update mechanism | Install command again (today), deployment tools, or a signed self-update ([release-and-signing.md](release-and-signing.md#updates)) |
+| Key protection on Windows | The device key is a file readable by SYSTEM and Administrators. DPAPI (machine scope) or TPM-backed keys would raise the bar. |
+| Report retention | Every report is kept. How long, and should older ones be thinned? |
+| Proxies | Only `HTTPS_PROXY` is honored. System proxy settings (Windows, macOS) and PAC files? |
+| Silent agents | Notify the company when an agent has not reported for 7 days? |
+| Security contact | `SECURITY.md` needs the final address before the repository is public. |
+| More checks | Candidates in [checks.md](checks.md#not-in-v1-candidates); each needs a stated purpose. |

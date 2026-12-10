@@ -1,41 +1,51 @@
 # Privacy and data handling
 
-This page is written so that it can be shown to employees, works councils and data protection officers. It describes what the agent does. It is not legal advice, and lawful basis, retention periods and works council involvement are decided by each employer, with Genroks acting for the employer.
+Written so it can be shown to employees, works councils and data protection officers. It describes what the agent does. It is not legal advice: lawful basis, retention and works council involvement are the employer's decisions, with Genroks processing data on the employer's behalf.
 
 ## Purpose
 
-The agent exists to give a company technical evidence that its computers meet its own security policy (disk encryption, screen lock, firewall, protection software, patching). It is not an employee monitoring tool.
+The agent gives a company technical evidence that its computers meet its own security policy: disk encryption, screen lock, firewall, protection software and updates. It is not a tool to monitor people.
 
-## What is collected
+## What is sent to Genroks
 
-| Category | Examples |
+| Category | Exactly |
 |---|---|
-| Device identity | Hostname, OS name and version, architecture, serial number and model where readable, a hash of the machine id |
-| Security settings | Whether the disk is encrypted, the screen lock timeout, whether a firewall is on, which security products are present and running, whether updates are enabled or pending |
-| Agent operation | Agent version, scan times, whether a scan succeeded |
+| Device identity | Hostname; OS name, version and build; processor architecture; manufacturer and model; hardware serial number when readable; a one-way hash of the operating system's machine id |
+| Security settings | Disk encrypted or not; screen lock on or off, after how many seconds, password or not; firewall on or off; which known security products are present and running; whether automatic updates are on, how many updates wait, whether a restart is pending, when updates were last checked and installed |
+| Agent operation | Agent version, scan times, whether each check succeeded, waiting report count |
 
-## What is never collected
+The full message format is public: [protocol.md](protocol.md). Messages are validated against strict schemas that reject any field not listed there.
 
-Passwords, encryption recovery keys, private keys, file contents or names, emails, messages, browser history or content, screenshots, keystrokes, clipboard, location, application usage, or any record of what a person does on the computer. The agent has no code path for these, and the protocol schema rejects unknown fields.
+## What is never collected or sent
 
-## Where it goes and who can see it
+Passwords, encryption recovery keys, private keys, file contents or file names, emails, messages, browser history, screenshots, keystrokes, clipboard, location, the list of installed apps or running programs, usernames, or anything about what a person does on the computer.
 
-The agent sends the report over HTTPS to Genroks, which stores it for the employer's account. It is visible to the people the employer has given access in Genroks, according to their roles. It is not shared with other customers.
+## What is read on the device and not sent
 
-## Frequency
+To answer the questions above, the agent reads some things locally and keeps only the answer:
 
-About one scan per day and a small heartbeat every few hours. The agent does not run continuously.
+- **Who is signed in at the screen**, to read that person's screen lock setting. The name stays on the device.
+- **Names of running programs**, compared in memory with a fixed list of security products. Only matches are reported. The list is never stored or sent.
+- **Disk layout and package lists**, to tell whether disks are encrypted and how many updates wait.
 
-## Retention and removal **(proposed, to be finalized)**
+## Frequency and footprint
 
-- Reports are kept for the period the employer needs for audit evidence, with a documented maximum.
-- When a device is removed or an employee leaves, the employer can revoke the agent in Genroks, after which it can no longer report. Historical audit evidence may be retained according to the employer's policy.
-- Uninstalling the agent removes the program, its scheduled tasks and its local state. See [install.md](install.md).
+About one scan per day and a short heartbeat every few hours. The program is started by the operating system and exits after a few seconds. It runs no background process, opens no network port and accepts no commands.
+
+## Where data goes and who sees it
+
+Over HTTPS to the employer's Genroks account. Visible to people the employer has given access in Genroks, according to their roles. Not shared with other customers.
+
+## Retention and removal (to be finalized)
+
+- Device reports are kept as long as the employer needs them as audit evidence, with a documented maximum.
+- When a device is retired or an employee leaves, an administrator revokes the device in Genroks; the agent then stops sending.
+- `genroks-agent uninstall` removes the program, its schedule, its key and all local data, and tells Genroks the device was removed.
 
 ## Transparency for employees
 
-Employers should give employees a plain-language notice that lists the above, before deployment. A template notice will be added to `docs/` before the first release. For corporate and personally owned (BYOD) devices, different policies may be appropriate. Installing software on a device does not by itself make processing lawful. The employer must assess its lawful basis, proportionality and any works council rights.
+Employers should tell employees, before installation, what is listed above. A template notice will be added here before general availability. Corporate and personally owned (BYOD) devices may call for different policies, and installing software alone does not make processing lawful: the employer assesses lawful basis, proportionality and any works council rights.
 
 ## Technical safeguards
 
-Read-only operation, no inbound connections, no remote command execution, an allowlist of tools the agent may run, strict schemas with size limits, device-specific revocable credentials, and open source code that can be inspected once the repository is published.
+Read-only operation, outbound HTTPS only, no command channel, allowlisted tools, strict schemas with size limits, signed requests with a device key that never leaves the computer, revocable devices, and source code that can be inspected once the repository is public.

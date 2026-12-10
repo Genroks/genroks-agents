@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Genroks/genroks-agents/protocol/v1/unenroll.schema.json",
+  "title": "Genroks agent protocol v1: unenroll",
+  "description": "Sent once, best effort, when the agent is uninstalled, so Genroks can show the device as removed instead of offline.",
+  "$ref": "#/$defs/request",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "reason"],
+      "properties": {
+        "schema_version": { "$ref": "common.schema.json#/$defs/schemaVersion" },
+        "reason": { "enum": ["uninstalled"] }
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["server_time"],
+      "properties": {
+        "server_time": { "$ref": "common.schema.json#/$defs/timestamp" }
+      }
+    }
+  }
+}

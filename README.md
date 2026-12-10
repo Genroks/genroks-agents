@@ -1,70 +1,87 @@
 # Genroks Agents
 
-A lightweight, read-only endpoint agent for [Genroks](https://genroks.com). It runs quietly on Windows, macOS and Linux computers, observes a small set of security settings about once a day, and reports the facts to Genroks. Genroks evaluates them against the company's own policy and uses them as technical evidence next to its other sources.
+A lightweight, read-only endpoint agent for [Genroks](https://genroks.com). It runs on Windows, macOS and Linux computers, checks a small set of security settings about once a day, and reports the facts to Genroks. Genroks evaluates them against the company's own policy and uses them as technical evidence, next to uploads, cloud integrations and platform modules.
 
-> **Status: pre-alpha.** The protocol, the collector framework and the first Linux collector exist. Enrollment, upload, installers and most collectors do not. See [docs/progress.md](docs/progress.md).
+> **Status: alpha, for internal testing.** The five v1 checks, enrollment, signed reporting, the hourly schedule and `curl` installation work. Behavior on real macOS and Windows machines still has to be confirmed ([docs/testing.md](docs/testing.md)). Builds are not code signed yet. See [docs/progress.md](docs/progress.md).
 
 ## What it is, and what it is not
 
 | It is | It is not |
 |---|---|
-| Read-only: it observes, it never changes anything | An antivirus, EDR or MDM |
-| Small: scheduled runs, no resident process, no UI | Remote administration: no shell, no remote commands |
-| Narrow: a handful of security facts, no personal content | Employee monitoring: no activity, files, messages or browsing |
+| Read-only: it observes, it never changes a setting | An antivirus, EDR or MDM |
+| Small: one ~3 MB program, started by the OS each hour, done in seconds | A background process that stays in memory |
+| Narrow: five security facts and basic device identity | Employee monitoring: no activity, files, messages or browsing |
 | One more evidence source inside Genroks | A separate compliance product |
 
-Checks in the first release: disk encryption, screen lock, firewall, antivirus or EDR presence, OS version and updates, plus basic device identity. The full list and how each is collected is in [docs/checks.md](docs/checks.md).
+Checks: disk encryption, screen lock, firewall, antivirus or EDR, OS updates. Details per operating system: [docs/checks.md](docs/checks.md).
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  subgraph Device["Employee computer"]
-    T["OS scheduler: systemd timer, launchd, Task Scheduler"] --> A["genroks-agent (runs, scans, exits)"]
-    A --> C["Collectors: read-only, allowlisted tools"]
+  subgraph Device["Computer"]
+    S["OS scheduler, hourly"] --> A["genroks-agent run"]
+    A --> C["Read-only collectors"]
+    A --> O["Outbox (if offline)"]
   end
-  A -- "HTTPS, signed with device key" --> G["Genroks Cloud"]
-  G --> E["Existing check pipeline, Assets, Team, evidence"]
+  A -- "HTTPS, signed with the device key" --> G["Genroks"]
+  G --> E["Assets, Team, evidence"]
 ```
 
-The agent reports **facts** (for example "screen locks after 600 seconds"). Genroks decides **pass or fail** (for example "policy says 300 seconds"). Anything the agent cannot determine is reported as unknown and is never treated as passed.
+The agent reports **facts** ("the screen locks after 600 seconds"). Genroks decides **pass or fail** ("policy says 300 seconds"). Anything the agent cannot determine is reported as unknown, and unknown never counts as passed.
 
-More: [architecture](docs/architecture.md), [protocol](docs/protocol.md), [privacy](docs/privacy.md), [installation](docs/install.md).
+## Install (testing)
 
-## Try it
-
-Requires Go (see `go.mod`). Nothing is sent anywhere.
+An administrator creates a one-time install command in Genroks. On the computer:
 
 ```sh
-make build
-./bin/genroks-agent scan      # prints the report as JSON
+# macOS and Linux (Terminal)
+curl -fsSL https://<server>/agent/v1/install.sh | sudo sh -s -- --server https://<server> --token gae_...
 ```
 
-## Repository layout
+```powershell
+# Windows (PowerShell, "Run as administrator")
+& ([scriptblock]::Create((irm https://<server>/agent/v1/install.ps1))) -Server https://<server> -Token gae_...
+```
 
-| Path | Purpose |
+Full instructions, including a local test server: [docs/install.md](docs/install.md).
+
+## Commands
+
+| Command | What it does |
 |---|---|
-| `protocol/v1/` | Canonical JSON Schemas and examples of everything on the wire |
-| `cmd/genroks-agent/` | Command line entry point |
-| `internal/` | Collectors, scan runner, tool runner, device facts, protocol types |
-| `docs/` | Architecture, decisions, protocol, checks, privacy, install, release, progress |
-| `packaging/` | Per-OS service and installer definitions (planned) |
+| `genroks-agent scan` | Runs every check now and prints the report. Sends nothing. |
+| `genroks-agent install --server URL --token TOKEN` | Installs, connects to Genroks, runs the first check. |
+| `genroks-agent status` | Connection, last and next scan, waiting reports, last problem. |
+| `genroks-agent run [--scan-now]` | What the OS scheduler runs hourly: send, scan when due, heartbeat. |
+| `genroks-agent uninstall` | Removes the program, schedule and local data, and tells Genroks. |
+
+## Build
+
+Requires Go (version in `go.mod`). No cgo, no system libraries.
+
+```sh
+make build && ./bin/genroks-agent scan   # try it locally, nothing is sent
+make check                               # format, vet for all three OS, tests
+make dist                                # binaries, install scripts and SHA256SUMS in dist/
+```
 
 ## Documentation
 
 | Document | Read it to learn |
 |---|---|
 | [docs/progress.md](docs/progress.md) | What is done, what is next, open questions |
-| [docs/architecture.md](docs/architecture.md) | Components, execution model, data flow, security boundaries |
-| [docs/decisions/](docs/decisions/) | Why each major choice was made (ADRs) |
-| [docs/protocol.md](docs/protocol.md) | Wire protocol, enrollment, signing, versioning |
-| [docs/checks.md](docs/checks.md) | Every check: purpose, method per OS, permissions, limits |
-| [docs/privacy.md](docs/privacy.md) | What is and is not collected, retention, uninstall |
-| [docs/install.md](docs/install.md) | How employees and administrators will install it |
-| [docs/release-and-signing.md](docs/release-and-signing.md) | What is needed to ship signed installers |
-| [docs/backend-integration.md](docs/backend-integration.md) | How Genroks consumes the data |
-| [docs/development.md](docs/development.md) | Building, testing and adding a collector |
+| [docs/testing.md](docs/testing.md) | How to test on real Windows, macOS and Linux machines |
+| [docs/architecture.md](docs/architecture.md) | Components, execution model, security boundaries |
+| [docs/decisions/](docs/decisions/) | Why each major choice was made |
+| [docs/protocol.md](docs/protocol.md) | Wire protocol, enrollment, request signing |
+| [docs/checks.md](docs/checks.md) | Every check per OS: method, permissions, limits |
+| [docs/privacy.md](docs/privacy.md) | What is and is not collected |
+| [docs/install.md](docs/install.md) | Installing, updating and removing |
+| [docs/release-and-signing.md](docs/release-and-signing.md) | Releases, and what code signing will need |
+| [docs/backend-integration.md](docs/backend-integration.md) | What the Genroks server does with the data |
+| [docs/development.md](docs/development.md) | Code layout, testing, adding a check |
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The repository is private for now and is intended to be opened later, so it is written to be public-safe from the first commit.
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The repository is private for now and will be made public, so it is written to be public-safe from the first commit.

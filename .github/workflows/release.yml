@@ -1,0 +1,32 @@
+name: Release
+
+# Builds the files the Genroks server publishes for installation (binaries for
+# six targets, the install scripts, VERSION and SHA256SUMS) and attaches them
+# to a GitHub release. Builds are not code signed yet: see
+# docs/release-and-signing.md.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: go test ./...
+      - name: Build dist
+        run: make dist VERSION=${GITHUB_REF_NAME#v}
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes

@@ -25,19 +25,29 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test ./...
+      - name: Smoke test a local scan
+        run: go run ./cmd/genroks-agent scan --compact
+      - name: PowerShell installer parses
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\packaging\install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { $errors; exit 1 }
 
-  lint-and-cross-build:
-    name: Format and cross build
+  lint:
+    name: Format, cross vet, cross build, shell
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Format check
-        run: make fmt-check
-      - name: Cross build all release targets
-        run: make cross
+      - run: make fmt-check
+      - run: make cross-vet
+      - run: make dist
+      - name: shellcheck
+        run: shellcheck packaging/install.sh
 
   vulnerabilities:
     name: Dependency vulnerabilities

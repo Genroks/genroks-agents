@@ -1,45 +1,73 @@
-# Backend integration
+# How Genroks uses the agent's data
 
-How Genroks consumes what the agent sends. The detailed implementation plan lives with the platform. This page keeps the contract and principles that the agent depends on, so it stays valid when the repository is public.
+What the Genroks server (the genroks-v2 repository) does with enrollments and reports. The wire format is in [protocol.md](protocol.md); this page is about meaning.
 
-## Principle: one more evidence source
+Design rule: no separate evidence store. An enrolled computer is an **asset**, its owner is an asset assignment to a **person**, and Genroks' reading of the newest scan is the asset's endpoint security record, which the ISO 27001 A.8.1 evidence check already evaluates for every laptop and desktop.
 
-The agent is an additional source of technical evidence, next to manual uploads, cloud integrations and platform modules. It does not create a new evidence module and does not add mandatory requirements by itself.
+## Server components
 
-```mermaid
-flowchart LR
-  AG["Agent report"] --> ING["Ingestion: authenticate, validate, store"]
-  ING --> TEST["Device-level results per check"]
-  TEST --> ORG["Organization-level test results"]
-  ORG --> EVID["Existing evidence requirements"]
-  ING --> ASSET["Computers (Assets)"]
-  ASSET --> PEOPLE["Employee (Team)"]
-  ORG --> ACT["Action Plan and notifications"]
-```
-
-## Mapping to existing Genroks concepts
-
-| Agent concept | Genroks concept |
+| Part | Purpose |
 |---|---|
-| Enrolled device | A computer in the asset inventory, matched by serial number or hashed machine id before a new one is created |
-| Device owner | An employee on the Team page |
-| Check observation | One result per device inside a check run of an endpoint source |
-| One check, many requirements | One reusable test mapped to several evidence requirements and frameworks. Collected once, evaluated per scope |
-| Thresholds (for example screen lock seconds) | Company policy in Genroks |
-| Failed device | A finding and an Action Plan task, deduplicated across scans |
-| Agent online or overdue | Agent health, separate from compliance results |
+| `protocol/v1` copy | The canonical schemas, examples and signature vector, copied by `apps/api/scripts/sync-agent-protocol.mjs`. A test fails when the copy and this repository drift apart. |
+| Agent API (`/agent/v1/...`) | Enroll, report, heartbeat, unenroll, plus install scripts and downloads. No user session: a one-time token, then the device's signature. |
+| Signature guard | Verifies the signature over the exact request bytes, the clock window (5 minutes) and the nonce (never seen before), and that the device is active. The company always comes from the device record. |
+| Admin API | Create an install command (company administrators), list agents, revoke an agent. |
+| Policy | Turns facts into the asset's settings (below). Pure and tested. |
 
-## Rules the backend must keep
+Data (four tables): enrollment tokens (only a hash), devices (public key, status, device facts, latest observations), reports (every accepted report with the SHA-256 of its exact bytes, for provenance), nonces (kept 10 minutes).
 
-1. **Unknown is not a pass.** `unsupported`, `error`, `timeout` and `permission_denied` are collection gaps and stay visible.
-2. **Coverage is explicit.** "12 of 20 devices report" is not "100% compliant". The denominator comes from the asset inventory.
-3. **Freshness.** A result older than the freshness window is stale and must not be shown as current evidence.
-4. **Offline is not insecure.** A silent agent changes agent health, not the security result, but old data stops counting as fresh.
-5. **One failed device stays visible** in the organization-level result.
-6. **Manual evidence stays a valid path.** Companies without agents are not penalized.
-7. **Tenant isolation.** The company is derived from the authenticated device record, never from the request body.
-8. **Manual acceptance never rewrites a technical failure.** It is a separate recorded decision.
+## Enrollment
 
-## Open items on the platform side
+1. An administrator creates an install command, optionally naming the employee who uses the computer. The token is valid once, for 7 days; Genroks stores only its hash.
+2. The agent enrolls with the token and its public key. In one transaction Genroks claims the token, finds or creates the asset and creates the device:
+   - an earlier agent on the same computer (same hashed machine id): its asset, the earlier agent is replaced;
+   - otherwise a computer in the inventory with the same serial number: that asset;
+   - otherwise a new asset in "Laptops & Desktops", named after the hostname, marked as added by the agent.
+3. The named employee becomes the owner when the asset has none.
+4. The enrollment is written to the audit log.
 
-Tracked in [progress.md](progress.md): which asset source and off-premises rule apply to agent-reported computers, how evidence fulfillment rules combine agent tests with other sources, retention of device reports, and the exact enrollment screens.
+## Reports
+
+- Validated against the schema; `device_id` must be the signing device.
+- Stored once per `report_id`. The same bytes again count as a duplicate (a retry); different bytes with the same `report_id` are refused.
+- A scan that finished in the future (wrong clock) is treated as finished now.
+- Only the newest scan updates the device and the asset. Reports from the outbox can arrive late or out of order.
+
+## From facts to settings
+
+| Setting (asset) | In place when | Not in place when |
+|---|---|---|
+| Disk encryption | system volume encrypted and protection on | not encrypted, partly encrypted, or protection suspended |
+| Automatic screen lock | locks by itself, asks for a password, idle time plus grace at most 15 minutes | never locks, no password, or locks later |
+| Firewall | enabled (all profiles on Windows) | disabled |
+| Malware protection | at least one product not reported as stopped or without real-time protection, with signatures at most 7 days old | no product, none active, or signatures out of date |
+| Automatic OS updates | automatic updates on | off, notify only, paused, or service disabled |
+
+Anything the agent could not observe (nobody signed in, no rights, timeout, not supported) leaves the setting **unknown**, which the A.8.1 check counts as an issue, never as in place. The reason is shown next to the setting.
+
+The thresholds are Genroks defaults for now; company-specific values are an open question ([progress.md](progress.md)).
+
+## Exceptions and edits
+
+- While an agent reports for a computer, people cannot overwrite its settings; they can approve an **exception** with a reason for a setting that is not in place. The exception stays across scans until the setting is in place.
+- A record from the agent counts for 7 days (a hand-entered record: about 6 months). After that the computer shows "no agent report in the last 7 days".
+- Without an active agent (revoked, uninstalled) the record can be edited by hand again.
+
+## Revoke, uninstall, offline
+
+- **Revoke** (administrators, in the asset): the device is refused from then on; the agent learns it at its next contact and stays idle.
+- **Uninstall** on the computer: the agent tells Genroks, the device is marked removed. History and asset stay.
+- **Offline**: no contact for 3 days shows the agent as offline. Laptops are often off on weekends, so this is a hint, not an issue in itself; the 7 day limit above is what matters for A.8.1.
+
+## Configuration (API)
+
+| Variable | Purpose |
+|---|---|
+| `AGENT_PUBLIC_API_URL` | Address of the API as computers reach it (defaults to `API_BASE_URL`). An http address adds `--allow-insecure-http` to install commands, for test networks. |
+| `AGENT_DIST_DIR` | Release files (`make dist` output) served directly. |
+| `AGENT_DOWNLOAD_BASE_URL` | Where to redirect release files that are not in `AGENT_DIST_DIR`. |
+| `AGENT_LATEST_VERSION` | Newest version reported to agents (informational), else `VERSION` in `AGENT_DIST_DIR`. |
+
+## Not done yet
+
+Company-specific thresholds, a device overview beyond the asset list, notifications when an agent goes silent, report retention, macOS and Windows specific settings (Gatekeeper, Secure Boot) and the candidate checks in [checks.md](checks.md#not-in-v1-candidates). See [progress.md](progress.md).

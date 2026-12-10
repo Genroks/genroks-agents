@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "clock_skew",
+    "message": "Request timestamp is outside the accepted window."
+  },
+  "server_time": "2026-12-10T12:20:00Z"
+}

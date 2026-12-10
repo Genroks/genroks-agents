@@ -1,61 +1,127 @@
-# Installation
+# Installing, updating and removing
 
-Status: **planned**. Nothing here is implemented yet. This page describes the intended experience so the installers can be built to match.
+The agent installs with one command that an administrator copies from Genroks. It needs administrator rights once, during installation. After that the operating system starts it every hour; it checks the computer about once a day and reports to Genroks over HTTPS.
 
-## Goals
+## Requirements
 
-- An employee installs once, in a couple of minutes, with no technical knowledge, and then forgets about it.
-- An administrator can roll it out to many devices silently.
-- Uninstalling is just as easy and leaves nothing behind.
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| Versions | Windows 10 and 11 | macOS versions supported by Apple | systemd-based distributions; all checks on Debian and Ubuntu |
+| Processors | x64, ARM64 | Apple silicon, Intel | x86-64, ARM64 |
+| Rights to install | PowerShell "Run as administrator" | `sudo` | `sudo` |
+| Network | Outbound HTTPS to the Genroks API, no inbound ports. Proxies: only `HTTPS_PROXY` in the agent's environment for now, not system proxy settings. | same | same |
 
-## Paths
+## Install
 
-### 1. Employee, guided (primary)
-
-1. An administrator opens Genroks, selects the employee and chooses "Add device". Genroks creates a one-time enrollment link that expires soon.
-2. The employee opens the link, which detects the operating system and offers the right download.
-3. The employee runs the installer. It asks for administrator approval once (required to register the scheduled task and read protected settings).
-4. The installer enrolls the device automatically using the one-time token, runs the first scan and finishes. No window stays open and there is nothing to launch.
-5. The device appears in Genroks under the employee, and the administrator sees the first results.
-
-### 2. Script install
-
-A single command that downloads, verifies the checksum and signature, installs and enrolls. The token is passed as an argument. Useful for Linux and for developers.
+1. In Genroks, open **Assets** and choose **Install agent** (company administrators).
+2. Optionally pick the employee who uses the computer: they become its owner if it has none.
+3. Copy the command for the computer's operating system and run it there.
 
 ```sh
-# illustrative, not final
-curl -fsSL https://<download-host>/install.sh | sudo sh -s -- --token gae_...
+# macOS and Linux, in Terminal
+curl -fsSL https://<server>/agent/v1/install.sh | sudo sh -s -- --server https://<server> --token gae_...
 ```
 
-### 3. Silent deployment by an administrator
+```powershell
+# Windows, in PowerShell opened with "Run as administrator"
+& ([scriptblock]::Create((irm https://<server>/agent/v1/install.ps1))) -Server https://<server> -Token gae_...
+```
 
-Packages with the token as a parameter, for management tools the company already uses.
+Each command contains a one-time token: it works on one computer, once, for 7 days. Create a new command for every computer.
 
-| OS | Package | Tooling |
-|---|---|---|
-| Windows | MSI | Intune, Group Policy, other MDM |
-| macOS | signed and notarized pkg | Jamf, Kandji, Intune, other MDM |
-| Linux | deb and rpm | apt and dnf, Ansible, cloud-init |
+What the command does:
 
-A device enrolled this way is linked to an employee afterwards in Genroks (or by a mapping supplied by the administrator).
+1. Downloads the agent for the operating system and processor from the Genroks server and refuses it unless its SHA-256 checksum matches the published `SHA256SUMS`.
+2. Runs `genroks-agent install`, which
+   - creates a key pair for this computer (the private key never leaves it) and enrolls with the token,
+   - copies the program to its fixed location,
+   - runs the first check and sends the report,
+   - registers the hourly schedule.
 
-## What the installer does
+The computer then appears in Genroks under Assets, in "Laptops & Desktops", with an **Agent** label. If it was already in the inventory with the same serial number, the existing asset is used.
 
-1. Places the single binary in the standard program location.
-2. Creates the scheduled jobs (systemd timers, launchd jobs, Task Scheduler tasks) for the system and user contexts.
-3. Enrolls with the one-time token: generates the device key and registers the public key.
-4. Runs the initial scan.
+### Where it lives
 
-It does not install a tray icon, a window, a browser extension or a background service that stays in memory.
+| | Program | Configuration, key, state, waiting reports | Log | Schedule |
+|---|---|---|---|---|
+| Windows | `C:\Program Files\Genroks\Agent\genroks-agent.exe` | `C:\ProgramData\Genroks\Agent` (SYSTEM and Administrators only) | `...\Agent\logs\agent.log` | Task Scheduler: `\Genroks\Genroks Agent`, hourly, as SYSTEM |
+| macOS | `/usr/local/bin/genroks-agent` | `/Library/Application Support/Genroks/Agent` (root only) | `/Library/Logs/Genroks/agent.log` | LaunchDaemon `com.genroks.agent`, hourly |
+| Linux | `/usr/local/bin/genroks-agent` | `/var/lib/genroks-agent` (root only) | `/var/lib/genroks-agent/logs/agent.log` | systemd `genroks-agent.timer`, hourly |
 
-## Uninstall
+## Check that it works
 
-An uninstaller or package removal deletes the binary, the scheduled jobs and the local state (keys, configuration, spool). An administrator should also revoke the device in Genroks so its credential is invalid. Exact commands per OS will be listed here when the packages exist.
+```sh
+sudo genroks-agent status          # macOS, Linux
+sudo genroks-agent run --scan-now  # check and report now instead of waiting
+```
 
-## Requirements (planned)
+```powershell
+# PowerShell "Run as administrator"
+& "C:\Program Files\Genroks\Agent\genroks-agent.exe" status
+& "C:\Program Files\Genroks\Agent\genroks-agent.exe" run --scan-now
+```
 
-Windows 10 and 11, macOS (current and previous release), Ubuntu LTS and Debian stable on x86-64 and ARM64. Outbound HTTPS only. A proxy configuration option is needed for corporate networks and is tracked in [progress.md](progress.md).
+`status` shows the connection, the last and next scan, reports waiting to be sent and the last problem. `genroks-agent scan` (no installation needed) prints what the agent would report, without sending anything.
 
-## Signing and warnings
+## Install from a file
 
-Whether installers show an "unknown publisher" warning depends on code signing. See [release-and-signing.md](release-and-signing.md).
+For computers that cannot download from the Genroks server, copy the agent file to the computer and pass it to the install script, or run it directly:
+
+```sh
+sudo sh install.sh --server https://<server> --token gae_... --binary ./genroks-agent-darwin-arm64
+sudo ./genroks-agent-linux-amd64 install --server https://<server> --token gae_...
+```
+
+```powershell
+.\install.ps1 -Server https://<server> -Token gae_... -Binary .\genroks-agent-windows-amd64.exe
+```
+
+Check the file against `SHA256SUMS` from the same release first.
+
+## Update
+
+Run the install command again. On a computer that is already connected, it replaces the program and the schedule and keeps the connection (the token is not used). The agent never updates itself, and Genroks cannot make it download or run anything. Genroks shows the agent version of every computer, and a newer release is noted in the agent's log.
+
+## Connect again
+
+`--reenroll` (`-Reenroll` on Windows) replaces the existing connection with a new token. Needed after the computer was revoked in Genroks, or to move it to another company.
+
+## Remove
+
+```sh
+sudo genroks-agent uninstall
+```
+
+```powershell
+& "C:\Program Files\Genroks\Agent\genroks-agent.exe" uninstall
+```
+
+This tells Genroks the agent was removed (best effort), then deletes the schedule, the program and all local data. In Genroks the computer stays in the inventory, with its history; it simply stops being reported. A lost or sold computer can instead be revoked in Genroks (asset, **Revoke agent**): the agent there stops reporting at its next run.
+
+## Test against a local Genroks server
+
+For testing on a local network, the Genroks API can serve the release files itself, over plain http.
+
+1. Build a release: `make dist VERSION=0.1.0-test` (in this repository).
+2. Start the Genroks API with
+   - `AGENT_DIST_DIR=/path/to/genroks-agents/dist`
+   - `AGENT_PUBLIC_API_URL=http://<this machine's LAN address>:8800`
+3. Create the install command in Genroks as usual. Because the address uses http, the command includes `--allow-insecure-http` (`-AllowInsecureHttp`), which the agent otherwise refuses. Never use this outside a test network.
+4. Make sure the test computers can reach port 8800 (local firewall).
+
+[testing.md](testing.md) has the full test plan for Windows, macOS and Linux.
+
+## Troubleshooting
+
+| Message or symptom | Meaning and fix |
+|---|---|
+| "did not accept the enrollment token" | The token is wrong, expired (7 days) or already used. Create a new command in Genroks. |
+| "the server address must use https" | The command was edited, or a test server uses http without `--allow-insecure-http`. |
+| "needs administrator rights" | Run with `sudo`, or from PowerShell opened with "Run as administrator". |
+| Report waiting, "will retry" in `status` | Genroks could not be reached. Reports wait in the outbox (up to 10) and are sent at the next hourly run. Behind a proxy, set `HTTPS_PROXY` for the agent's schedule. |
+| "device clock differs" | The computer's clock is more than 5 minutes off. The agent corrects for this automatically once; fix the clock if it repeats. |
+| "this device was revoked" | Revoked in Genroks. Reconnect with a new command and `--reenroll`, or uninstall. |
+| Screen lock "nobody was signed in" | The check reads the signed-in user's settings. A due scan waits up to 12 hours for someone to sign in. |
+| Antivirus flags the program | Test builds are not code signed yet ([release-and-signing.md](release-and-signing.md)). |
+
+The log (`agent.log`, see above) records each run, without any collected values.

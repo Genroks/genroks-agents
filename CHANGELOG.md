@@ -1,14 +1,30 @@
 # Changelog
 
-All notable changes to the agent and the protocol are listed here.
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses semantic versioning.
-The protocol has its own major version (`schema_version`), documented in [docs/protocol.md](docs/protocol.md).
+Notable changes to the agent and the protocol. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The agent uses semantic versioning. The protocol has its own major version (`schema_version`), see [docs/protocol.md](docs/protocol.md).
 
 ## [Unreleased]
 
 ### Added
-- Repository foundation: license, documentation, decision records.
-- Protocol v1 JSON Schemas for scan reports, enrollment and heartbeat, with validated examples.
-- Collector framework with per-check timeouts and honest "unknown" statuses.
-- Linux `disk_encryption` collector (LUKS and dm-crypt on the root volume).
-- `genroks-agent scan` prints a report locally without sending anything.
+- Collectors for disk encryption, screen lock, firewall, antivirus or EDR and OS updates on Windows, macOS and Linux.
+- Device facts on all three operating systems: OS name, version and build, manufacturer, model, serial number (placeholders dropped) and a hashed machine id.
+- Enrollment with one-time tokens and a device key generated on the device, and signed requests (ADR 0006).
+- `run`: the hourly pass started by the OS scheduler. Sends waiting reports, scans when due (preferring a signed-in user, at most 12 hours of waiting), sends a heartbeat when quiet, and stays idle when revoked.
+- `install`, `uninstall` and `status` commands. The installer registers a hardened systemd timer, a launchd daemon or a Task Scheduler task.
+- `install.sh` and `install.ps1` bootstrap scripts that verify SHA-256 checksums.
+- `make dist` and a release workflow that publish binaries, scripts, `VERSION` and `SHA256SUMS`.
+- Shared signature test vector used by the agent and the Genroks API.
+- End-to-end test (`go test -tags e2e`) against a running Genroks API, also used by the contract test in the Genroks repository.
+- Documentation: installation, testing plan for real computers, server-side use of the data, releases and signing, development, progress.
+
+### Changed
+- Protocol v1 reworked before any release: shared `common.schema.json`, `reason` replaces `error_category`, new `unavailable` status, no `sent_at` and no scan `context`, an unenroll message, and richer values (screen lock mechanism, product built-in flag and signature currency, pending update counts, last installed update).
+- One privileged run reads the signed-in user's settings directly, instead of a second agent in the user's session (ADR 0007).
+- The OS starts the agent hourly and the agent decides what is due (ADR 0003, revised).
+
+### Security
+- The runner refuses tools that a non-root user could replace, runs them with a minimal environment and kills the whole process group on timeout.
+- The state directory is readable only by root, or by SYSTEM and Administrators on Windows.
+- `install.sh` keeps the protocol restriction across redirects (`--proto-redir`), so a redirect cannot downgrade a download to http.
+
+### Fixed
+- `install.ps1` reads `SHA256SUMS` from a downloaded file, so the checksum check also works when a release host serves it as binary.

@@ -1,107 +1,111 @@
 # Architecture
 
-Status: design, partly implemented. Items marked **(proposed)** still need a decision.
+## Goals
 
-## Goals and constraints
+- **Lightweight.** Nothing in memory between runs; a scan takes seconds; payloads are a few kilobytes.
+- **Read-only and narrow.** Five security facts and basic device identity. Nothing personal.
+- **Easy to install, silent afterwards.** One command, no window, no tray icon.
+- **One more evidence source in Genroks**, not a new product: devices appear in Assets, owners come from Team, results feed the existing evidence.
+- **Honest data.** Unknown is never a pass, stale is never fresh, one failing device is never averaged away (the last two are the server's job, see [backend-integration.md](backend-integration.md)).
 
-- Lightweight: near-zero idle cost, bounded CPU and memory during a scan, small payloads.
-- Read-only and narrow: a handful of security facts, nothing personal.
-- Simple to install and silent afterwards.
-- One more evidence source in Genroks, not a new product: devices become Assets, owners come from Team, results feed the existing check pipeline and evidence.
-- Honest data: unknown is never a pass, stale data is never fresh, one failed device is never averaged away.
-
-Resource figures such as "below 30 MB" are engineering targets until measured on real devices. They are not claims.
+Resource numbers are engineering targets until measured on real devices ([testing.md](testing.md)).
 
 ## Components
 
 ```mermaid
 flowchart TB
-  subgraph Device
-    SCH["OS scheduler"]
-    BIN["genroks-agent binary"]
-    COL["Collectors"]
-    RUN["Runner: allowlisted read-only tools"]
-    ST["Local state: device key, config, spool"]
-    SCH --> BIN --> COL --> RUN
-    BIN <--> ST
+  subgraph Device["Computer"]
+    SCH["OS scheduler: systemd timer, launchd, Task Scheduler"]
+    RUN["genroks-agent run (root or SYSTEM)"]
+    SES["session: who is signed in"]
+    COL["collectors: one per check"]
+    TOOLS["runner: allowlisted read-only tools"]
+    ST["state dir: config, device key, state, outbox"]
+    SCH --> RUN --> COL --> TOOLS
+    COL --> SES
+    RUN <--> ST
   end
-  subgraph Cloud["Genroks Cloud (genroks-v2)"]
-    ING["Agent endpoints: enroll, report, heartbeat"]
-    PIPE["Check run pipeline"]
+  subgraph Cloud["Genroks"]
+    API["/agent/v1: enroll, report, heartbeat, unenroll"]
     ASSET["Assets and Team"]
     EVID["Evidence and Action Plan"]
-    ING --> PIPE --> EVID
-    ING --> ASSET
+    API --> ASSET
+    API --> EVID
   end
-  BIN -- "outbound HTTPS only" --> ING
+  RUN -- "outbound HTTPS, signed" --> API
 ```
 
-| Component | Responsibility |
+| Package | Responsibility |
 |---|---|
-| Binary `genroks-agent` | One static executable per OS and architecture. Subcommands: `scan`, `enroll`, `heartbeat`, `run` (planned). |
-| Collectors | One per check. Observe a fact, return a status and a small value. Never decide pass or fail. |
-| Runner | The only way to start an external tool. Fixed names and absolute paths, minimal environment, output size cap. |
-| Local state | Device private key, enrollment result, last scan reference, a small spool of unsent reports. |
-| Agent endpoints (cloud) | Authenticate the device, validate strictly against the schema, store, hand to the check pipeline. |
+| `cmd/genroks-agent` | Commands: `scan`, `install`, `run`, `status`, `uninstall`, `version` |
+| `internal/agent` | Enrollment, the hourly run, outbox, heartbeat, unenroll |
+| `internal/collector` | One collector per check and OS. Parsers are OS-agnostic and tested everywhere |
+| `internal/session` | The user signed in at the screen |
+| `internal/device` | Hostname, OS, manufacturer, model, serial, hashed machine id |
+| `internal/runner` | The only way to start an external tool |
+| `internal/scan` | Runs collectors one by one with a timeout and panic safety |
+| `internal/client` | HTTPS client with request signing |
+| `internal/identity` | Device key, signatures, nonces |
+| `internal/state` | Standard paths, configuration, run state, outbox, lock |
+| `internal/install` | Copies the program and registers the OS scheduler |
+| `internal/protocol` | Wire types and signing rules mirroring `protocol/v1` |
 
 ## Execution model
 
-ADR [0003](decisions/0003-scheduled-execution.md): the agent is **not a resident process**. The operating system starts it:
+ADR [0003](decisions/0003-scheduled-execution.md). The OS starts `genroks-agent run` hourly and about five minutes after boot. Each run:
 
-| OS | Scheduler | Context |
+1. Takes an exclusive lock (a second run exits immediately).
+2. Stops if the device is not enrolled or was revoked.
+3. Sends waiting reports from the outbox, oldest first, and stops at the first network problem.
+4. Scans if a scan is due (interval from Genroks, default 24 hours, plus up to 1 hour of jitter). A due scan waits for a signed-in user for at most 12 hours so the screen lock can be read.
+5. Sends a heartbeat when it has not talked to Genroks within the heartbeat interval (default 4 hours).
+6. Saves its state and exits.
+
+| OS | Scheduler | Runs as |
 |---|---|---|
-| Linux | systemd timer (system) and a user timer | root for system checks, signed-in user for user checks |
-| macOS | launchd LaunchDaemon and LaunchAgent | root, and the signed-in user |
-| Windows | Task Scheduler (SYSTEM task and a user-logon task) | SYSTEM, and the signed-in user |
+| Linux | `genroks-agent.timer` (hourly, `Persistent=true`) and a sandboxed oneshot service | root |
+| macOS | LaunchDaemon `com.genroks.agent` (`StartInterval` 3600, `RunAtLoad`) | root |
+| Windows | Task `\Genroks\Genroks Agent` (boot plus hourly, on battery too, at most 10 minutes) | SYSTEM |
 
-Cadence **(proposed)**: one full scan per day with random jitter, a tiny heartbeat every few hours, an initial scan right after enrollment. A missed run is caught up at the next opportunity. Between runs nothing is in memory.
+## Reading the signed-in user's settings
 
-### Two contexts
-
-Some facts are system-wide (disk encryption, firewall, OS updates). Others belong to the signed-in user's session (screen lock timeout, password on wake). One binary serves both with `--context=system|user`. Each context sends its own report, and the backend merges them per device. A check that needs a context that is not available reports `unsupported` or `not_applicable`, never a guess.
-
-## Scan flow
-
-1. Scheduler starts the binary. A lock file prevents overlapping runs.
-2. Collect device facts and run each collector under a timeout (default 20 seconds). A collector that fails, hangs or panics yields an observation with a matching status, and the rest still run.
-3. Build a report: `report_id` (idempotency key), device facts, observations.
-4. Sign and send over HTTPS. On failure, keep it in the spool and retry later with backoff and jitter. Old spooled reports are dropped beyond a small cap.
-5. Exit.
+ADR [0007](decisions/0007-single-privileged-run.md). There is one privileged run. It finds the person at the screen (logind on Linux, the owner of `/dev/console` on macOS, the console session's token on Windows) and reads their settings directly. Nobody signed in means `unavailable` with reason `no_user_session`.
 
 ## Honest statuses
 
-Every observation has a status. Only `collected` carries a value.
-
-| Status | Meaning | Backend treats it as |
+| Status | Meaning | Genroks treats it as |
 |---|---|---|
 | `collected` | Fact observed | Evaluate against policy |
-| `unsupported` | Not implemented or not determinable here | Unknown, never passed |
-| `not_applicable` | The concept does not exist on this device | Excluded with reason |
-| `permission_denied` | The OS refused access | Unknown, flagged as a collection gap |
-| `timeout`, `error` | Collector failed | Unknown, flagged as a collection gap |
+| `unsupported` | Not determinable on this platform (`platform`) or setup (`configuration`) | Unknown, never passed |
+| `unavailable` | Not determinable right now (`no_user_session`) | Unknown, usually resolved by the next scan |
+| `not_applicable` | The concept does not exist on this device | Excluded, with the reason shown |
+| `permission_denied` | The OS refused access | Unknown, a collection gap |
+| `timeout`, `error` | The collector failed (`tool_missing`, `command_failed`, `parse_failed`, `unexpected`) | Unknown, a collection gap |
 
-## Identity, enrollment and authentication **(proposed)**
+Every check appears in every report, even when it is not implemented on that OS, so a missing check can never look like a passing one.
 
-See [protocol.md](protocol.md) and ADR [0006](decisions/0006-device-identity-and-signed-requests.md).
+## Identity and authentication
 
-- An administrator creates a one-time enrollment token in Genroks (optionally tied to an employee). The server stores only its hash, ties it to one company and expires it.
-- The agent generates an ECDSA P-256 key pair on the device. The private key never leaves it and is protected by the OS where possible (DPAPI on Windows, Keychain on macOS, a root-only file on Linux).
-- Enrollment exchanges the token and the public key for a `device_id`. After that, every request is signed with the device key, with a timestamp and nonce for replay protection.
-- The server derives the company from the device record. A device can never name another organization.
-- Revocation is a flag on the device record. Credentials rotate by re-enrolling.
+ADR [0006](decisions/0006-device-identity-and-signed-requests.md). A one-time enrollment token plus a device key generated on the device. Every later request is signed. Details: [protocol.md](protocol.md).
 
-## Privileges
+## On-device files
 
-Some read-only checks need elevated rights to read protected state. The agent therefore runs system checks as root or SYSTEM and user checks as the user. It does not use setuid helpers or long-lived privileged daemons. Elevated code is the same small binary with the same allowlist. Per-check requirements are in [checks.md](checks.md).
+| OS | Program | State (config, key, state, outbox) | Log |
+|---|---|---|---|
+| Linux | `/usr/local/bin/genroks-agent` | `/var/lib/genroks-agent` (0700 root) | `/var/lib/genroks-agent/logs/agent.log` |
+| macOS | `/usr/local/bin/genroks-agent` | `/Library/Application Support/Genroks/Agent` (0700 root) | `/Library/Logs/Genroks/agent.log` |
+| Windows | `C:\Program Files\Genroks\Agent\genroks-agent.exe` | `C:\ProgramData\Genroks\Agent` (SYSTEM and Administrators only) | `C:\ProgramData\Genroks\Agent\logs\agent.log` |
 
-## Updates **(proposed, undecided)**
+Writes are atomic (temp file, sync, rename). The outbox keeps at most 10 reports. Logs rotate at 1 MB and never contain report values, keys or tokens.
 
-Options are documented in [release-and-signing.md](release-and-signing.md). Whatever is chosen must verify a cryptographic signature before installing, support rollback and never accept an unsigned artifact. The heartbeat may report `latest_agent_version`, but it never triggers execution of anything.
+## Security boundaries
 
-## What the agent never does
+- **No inbound ports, no command channel.** The server can only answer requests. Answers can tune the scan interval within fixed bounds, nothing else.
+- **Allowlisted tools.** Collectors start tools only through `internal/runner`: fixed names, absolute paths, a minimal environment (`LC_ALL=C`), 1 MB output cap, process group killed on timeout. On Linux and macOS a tool and its directory must be owned by root and not writable by others.
+- **No localized parsing on Windows.** CIM, COM and the registry, printed as JSON by fixed scripts.
+- **Sandboxed on Linux.** The systemd service uses `ProtectSystem`, `ProtectHome=read-only`, `NoNewPrivileges` and related settings.
+- **No redirects, TLS 1.2 or newer, 64 KB response cap.**
 
-No inbound ports, no remote shell, no script download, no arbitrary command, no plug-ins loaded from the cloud, no writes to system settings. These are enforced in code structure (runner allowlist), in the protocol (no command channel exists), and in tests.
+## Updates
 
-## Relationship to Genroks
-
-How data is consumed, matched to Assets and People, and mapped to evidence is in [backend-integration.md](backend-integration.md).
+Undecided (see [release-and-signing.md](release-and-signing.md)). Today an update is the same install command again: it replaces the program and keeps the enrollment. The heartbeat answer may name the latest version, which is only logged.

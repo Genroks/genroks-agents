@@ -1,0 +1,80 @@
+{
+  "schema_version": "1",
+  "report_id": "a1b2c3d4-0000-4000-8000-000000000001",
+  "device_id": "dev_example0002",
+  "agent": { "version": "0.2.0" },
+  "device": {
+    "hostname": "example-windows",
+    "os": { "family": "windows", "name": "Windows 11 Pro", "version": "24H2", "build": "26100.2605", "arch": "amd64" },
+    "manufacturer": "Dell Inc.",
+    "model": "Latitude 7440"
+  },
+  "scan": {
+    "scan_id": "a1b2c3d4-0000-4000-8000-000000000002",
+    "trigger": "initial",
+    "started_at": "2026-12-10T09:00:00Z",
+    "completed_at": "2026-12-10T09:00:06Z"
+  },
+  "observations": [
+    {
+      "check_id": "disk_encryption",
+      "collector_version": "1",
+      "collected_at": "2026-12-10T09:00:01Z",
+      "status": "collected",
+      "value": {
+        "encrypted": true,
+        "protection": "suspended",
+        "method": "bitlocker",
+        "volumes": [{ "mount": "C:", "encrypted": true }, { "mount": "D:", "encrypted": false }]
+      }
+    },
+    {
+      "check_id": "screen_lock",
+      "collector_version": "1",
+      "collected_at": "2026-12-10T09:00:02Z",
+      "status": "unavailable",
+      "reason": "no_user_session"
+    },
+    {
+      "check_id": "firewall",
+      "collector_version": "1",
+      "collected_at": "2026-12-10T09:00:02Z",
+      "status": "collected",
+      "value": {
+        "enabled": false,
+        "provider": "windows_defender_firewall",
+        "profiles": [
+          { "name": "domain", "enabled": true },
+          { "name": "private", "enabled": true },
+          { "name": "public", "enabled": false }
+        ]
+      }
+    },
+    {
+      "check_id": "endpoint_protection",
+      "collector_version": "1",
+      "collected_at": "2026-12-10T09:00:04Z",
+      "status": "collected",
+      "value": {
+        "products": [
+          {
+            "name": "Microsoft Defender Antivirus",
+            "vendor": "Microsoft",
+            "kind": "av",
+            "builtin": true,
+            "running": true,
+            "realtime_protection": true,
+            "signatures_up_to_date": true,
+            "signature_age_days": 0
+          }
+        ]
+      }
+    },
+    {
+      "check_id": "os_updates",
+      "collector_version": "1",
+      "collected_at": "2026-12-10T09:00:06Z",
+      "status": "timeout"
+    }
+  ]
+}

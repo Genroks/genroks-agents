@@ -1,32 +1,27 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Genroks/genroks-agents/protocol/v1/heartbeat.schema.json",
-  "title": "Genroks agent heartbeat",
-  "description": "A tiny liveness message, separate from the security scan. It carries no check results.",
+  "title": "Genroks agent protocol v1: heartbeat",
+  "description": "A tiny liveness message, separate from the security scan. It carries no check results. Sent only when the device has not otherwise talked to Genroks within the heartbeat interval.",
+  "$ref": "#/$defs/request",
   "$defs": {
     "request": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema_version", "device_id", "sent_at", "agent"],
+      "required": ["schema_version", "agent", "pending_reports"],
       "properties": {
-        "schema_version": { "const": "1" },
-        "device_id": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "sent_at": { "type": "string", "format": "date-time" },
-        "agent": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["version"],
-          "properties": { "version": { "type": "string", "minLength": 1, "maxLength": 64 } }
-        },
+        "schema_version": { "$ref": "common.schema.json#/$defs/schemaVersion" },
+        "agent": { "$ref": "common.schema.json#/$defs/agent" },
         "last_scan": {
           "type": "object",
           "additionalProperties": false,
           "required": ["scan_id", "completed_at"],
           "properties": {
-            "scan_id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
-            "completed_at": { "type": "string", "format": "date-time" }
+            "scan_id": { "$ref": "common.schema.json#/$defs/uuid" },
+            "completed_at": { "$ref": "common.schema.json#/$defs/timestamp" }
           }
-        }
+        },
+        "pending_reports": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Reports waiting on the device to be sent." }
       }
     },
     "response": {
@@ -34,8 +29,8 @@
       "additionalProperties": false,
       "required": ["server_time"],
       "properties": {
-        "server_time": { "type": "string", "format": "date-time" },
-        "latest_agent_version": { "type": "string", "maxLength": 64 }
+        "server_time": { "$ref": "common.schema.json#/$defs/timestamp" },
+        "latest_agent_version": { "type": "string", "maxLength": 64, "description": "Informational. The agent never downloads or runs anything because of this field." }
       }
     }
   }

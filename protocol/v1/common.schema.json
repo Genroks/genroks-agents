@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Genroks/genroks-agents/protocol/v1/common.schema.json",
+  "title": "Genroks agent protocol v1: shared definitions",
+  "description": "Definitions used by every message. Every object is closed (additionalProperties false) so that nothing can leave a device by accident.",
+  "$defs": {
+    "schemaVersion": { "const": "1" },
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "timestamp": { "type": "string", "format": "date-time", "maxLength": 40 },
+    "nullableTimestamp": { "type": ["string", "null"], "format": "date-time", "maxLength": 40 },
+    "nullableInt": { "type": ["integer", "null"], "minimum": 0, "maximum": 2147483647 },
+    "nullableBool": { "type": ["boolean", "null"] },
+    "deviceId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "description": "Assigned by Genroks at enrollment. Local dry runs use 'unenrolled'."
+    },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "commit": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hostname", "os"],
+      "description": "Identity and operating system facts. Used to show the device and to match it to an existing computer in Genroks. Never contains user content.",
+      "properties": {
+        "hostname": { "type": "string", "minLength": 1, "maxLength": 253 },
+        "os": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["family", "name", "version", "arch"],
+          "properties": {
+            "family": { "enum": ["windows", "macos", "linux"] },
+            "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "build": { "type": "string", "maxLength": 128, "description": "Windows build with update revision, macOS build, or Linux kernel release." },
+            "arch": { "enum": ["amd64", "arm64", "other"] }
+          }
+        },
+        "manufacturer": { "type": "string", "maxLength": 128 },
+        "model": { "type": "string", "maxLength": 128 },
+        "serial_number": { "type": "string", "maxLength": 128, "description": "Hardware serial number, when readable. Placeholder values such as 'To be filled by O.E.M.' are never sent." },
+        "machine_id_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 of a fixed prefix plus the operating system machine id. The raw machine id never leaves the device."
+        }
+      }
+    },
+    "errorResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error"],
+      "properties": {
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message"],
+          "properties": {
+            "code": {
+              "enum": ["invalid_request", "unauthorized", "clock_skew", "device_revoked", "token_invalid", "rate_limited", "server_error"],
+              "description": "token_invalid covers unknown, expired and already used tokens on purpose, so the server reveals nothing about which tokens exist."
+            },
+            "message": { "type": "string", "maxLength": 500 }
+          }
+        },
+        "server_time": { "$ref": "#/$defs/timestamp" }
+      }
+    }
+  }
+}

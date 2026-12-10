@@ -1,0 +1,13 @@
+{
+  "body": "{\"schema_version\":\"1\",\"agent\":{\"version\":\"0.1.0\"},\"pending_reports\":0}",
+  "body_sha256": "feb74c93c753cf9d708d9e4721db4f0ab9409371ef39a59b48cf7001efc8f469",
+  "canonical": "GENROKS-AGENT-SIG-V1\nPOST\n/agent/v1/heartbeat\n1765370000\nAAECAwQFBgcICQoLDA0ODw\ndev_test0001\nfeb74c93c753cf9d708d9e4721db4f0ab9409371ef39a59b48cf7001efc8f469",
+  "description": "Shared test vector for request signing (ADR 0006). Both the agent and the Genroks API verify it in their tests. The matching private key was discarded.",
+  "device_id": "dev_test0001",
+  "method": "POST",
+  "nonce": "AAECAwQFBgcICQoLDA0ODw",
+  "path": "/agent/v1/heartbeat",
+  "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEunO8hN4eVWOSP/IgjCAS1yTNR5sC\n2H37J6aGc9bJji47+QATF+Bj1NeI5peL9YoXsoYEY7hmz65dKtRjDiS1UA==\n-----END PUBLIC KEY-----\n",
+  "signature": "MEYCIQCuxnXZSmklY6kX9RuIFCFEaGDjxQ/M44fab90DkUML6wIhAPy9Po6RR8et+PxG2GiYJxggjvGfNfW7TPEvJ/z/xBOR",
+  "timestamp": "1765370000"
+}

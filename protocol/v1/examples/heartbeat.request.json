@@ -1,10 +1,9 @@
 {
   "schema_version": "1",
-  "device_id": "dev_example0001",
-  "sent_at": "2026-12-10T12:15:00Z",
-  "agent": { "version": "0.1.0" },
+  "agent": { "version": "0.2.0" },
   "last_scan": {
     "scan_id": "0b9c6a1e-2f4d-4a3b-8c1e-5d6f7a8b9c0d",
-    "completed_at": "2026-12-10T08:15:42Z"
-  }
+    "completed_at": "2026-12-10T08:15:43Z"
+  },
+  "pending_reports": 0
 }

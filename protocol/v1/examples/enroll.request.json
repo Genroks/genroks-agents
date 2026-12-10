@@ -1,16 +1,17 @@
 {
   "schema_version": "1",
-  "enrollment_token": "gae_EXAMPLEEXAMPLEEXAMPLEEXAMPLE0123456789",
+  "enrollment_token": "gae_EXAMPLEexampleEXAMPLEexample0123456789",
   "public_key": {
-    "algorithm": "ecdsa-p256",
-    "pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEexampleexampleexampleexampleexample\n-----END PUBLIC KEY-----\n"
+    "algorithm": "ecdsa-p256-sha256",
+    "pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEunO8hN4eVWOSP/IgjCAS1yTNR5sC\n2H37J6aGc9bJji47+QATF+Bj1NeI5peL9YoXsoYEY7hmz65dKtRjDiS1UA==\n-----END PUBLIC KEY-----\n"
   },
+  "agent": { "version": "0.2.0" },
   "device": {
-    "hostname": "example-laptop",
-    "os_family": "linux",
-    "arch": "amd64",
-    "serial_number": "EXAMPLE-SERIAL-001",
-    "machine_id_hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
-  },
-  "agent": { "version": "0.1.0" }
+    "hostname": "example-mac",
+    "os": { "family": "macos", "name": "macOS", "version": "15.2", "build": "24C101", "arch": "arm64" },
+    "manufacturer": "Apple",
+    "model": "Mac14,2",
+    "serial_number": "EXAMPLESER01",
+    "machine_id_hash": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"
+  }
 }

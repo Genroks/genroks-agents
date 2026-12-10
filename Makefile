@@ -5,8 +5,9 @@ LDFLAGS := -s -w -X github.com/Genroks/genroks-agents/internal/version.Version=$
 
 TARGETS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
 
-.PHONY: build test vet fmt fmt-check cross check clean
+.PHONY: build test vet cross-vet fmt fmt-check cross dist check clean
 
+## build: the agent for this machine, in bin/
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/genroks-agent ./cmd/genroks-agent
 
@@ -16,21 +17,34 @@ test:
 vet:
 	$(GO) vet ./...
 
+## cross-vet: type-check the macOS and Windows code from any machine
+cross-vet:
+	GOOS=darwin GOARCH=arm64 $(GO) vet ./...
+	GOOS=windows GOARCH=amd64 $(GO) vet ./...
+
 fmt:
 	gofmt -w cmd internal
 
 fmt-check:
 	@test -z "$$(gofmt -l cmd internal)" || (echo "gofmt needed:"; gofmt -l cmd internal; exit 1)
 
-# Cross-compile every release target to prove the code builds everywhere.
+## cross: build every release target into dist/
 cross:
+	@mkdir -p dist
 	@for t in $(TARGETS); do \
 		os=$${t%/*}; arch=$${t#*/}; ext=""; [ $$os = windows ] && ext=".exe"; \
 		echo "build $$os/$$arch"; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o dist/genroks-agent-$$os-$$arch$$ext ./cmd/genroks-agent || exit 1; \
 	done
 
-check: fmt-check vet test
+## dist: everything the Genroks server publishes for installs (binaries, scripts, checksums)
+dist: clean cross
+	cp packaging/install.sh packaging/install.ps1 dist/
+	echo "$(VERSION)" > dist/VERSION
+	cd dist && sha256sum genroks-agent-* install.sh install.ps1 VERSION > SHA256SUMS
+	@echo "dist/ is ready ($(VERSION))"
+
+check: fmt-check vet cross-vet test
 
 clean:
 	rm -rf bin dist

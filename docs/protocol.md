@@ -1,70 +1,98 @@
-# Wire protocol
+# Wire protocol (v1)
 
-The JSON Schemas in [`protocol/v1`](../protocol/v1) are the canonical definition. This page explains them. Examples in [`protocol/v1/examples`](../protocol/v1/examples) are validated against the schemas in CI, and the Genroks API is tested against the same files.
+The JSON Schemas in [`protocol/v1`](../protocol/v1) are the canonical definition. Examples in [`protocol/v1/examples`](../protocol/v1/examples) are validated in CI, and the Genroks API tests against the same files.
 
 ## Principles
 
-- **Facts only.** Observations contain what was seen. Verdicts and thresholds live in Genroks.
-- **Strict.** Every object has `additionalProperties: false`. Unknown fields are rejected, so nothing can leak out by accident.
-- **Bounded.** Arrays and strings have maximum sizes. Payloads are small.
-- **Honest.** Only `collected` observations carry a value. The schema enforces this.
-- **Additive within a major version.** New optional fields and new check ids may be added in `1.x`. Removing or changing meaning requires `schema_version` `2`, and the API must accept both during migration.
+- **Facts only.** Observations say what was seen. Verdicts live in Genroks.
+- **Closed.** Every object has `additionalProperties: false`, so nothing leaves a device by accident.
+- **Bounded.** Arrays and strings have maximum sizes.
+- **Honest.** Only `collected` observations carry a value, and they carry no `reason`.
+- **Additive within v1.** New optional fields and new check ids may be added. Removing a field or changing its meaning needs `schema_version` 2, and the API accepts both during the move.
 
-## Endpoints **(proposed)**
+## Endpoints
 
-All requests are `POST` over HTTPS with `Content-Type: application/json`. Base path `/agent/v1`.
+All `POST`, `Content-Type: application/json`, relative to the server base URL.
 
-| Endpoint | Auth | Purpose |
+| Path | Auth | Request | Response |
+|---|---|---|---|
+| `/agent/v1/enroll` | one-time token in the body | `enroll.schema.json` `request` | `device_id`, `server_time`, intervals |
+| `/agent/v1/report` | signed | `report.schema.json` `request` | `report_id`, `duplicate`, `server_time` |
+| `/agent/v1/heartbeat` | signed | `heartbeat.schema.json` `request` | `server_time`, optional `latest_agent_version` |
+| `/agent/v1/unenroll` | signed | `unenroll.schema.json` `request` | `server_time` |
+
+Errors use `common.schema.json` `errorResponse`: `{"error": {"code", "message"}, "server_time"}`.
+
+| HTTP | `code` | Agent behavior |
 |---|---|---|
-| `/enroll` | One-time enrollment token in the body | Register a device and its public key, receive `device_id` |
-| `/report` | Signed with the device key | Submit one scan report |
-| `/heartbeat` | Signed with the device key | Tiny liveness message, no results |
+| 400 | `invalid_request` | Drops that report (it can never succeed) and logs |
+| 401 | `unauthorized` | Keeps the report, retries next run |
+| 401 | `clock_skew` | Adopts `server_time`, retries once |
+| 401 | `token_invalid` | Enrollment fails: unknown, expired or used token (deliberately one code) |
+| 403 | `device_revoked` | Stops sending and stays idle |
+| 429 | `rate_limited` | Retries next run |
+| 5xx | `server_error` | Retries next run |
 
-Schemas: [`enroll.schema.json`](../protocol/v1/enroll.schema.json) (`$defs/request`, `$defs/response`), [`report.schema.json`](../protocol/v1/report.schema.json), [`heartbeat.schema.json`](../protocol/v1/heartbeat.schema.json).
+## Request signing
 
-## Request signing **(proposed, see ADR 0006)**
+ADR [0006](decisions/0006-device-identity-and-signed-requests.md).
 
-Headers on `/report` and `/heartbeat`:
-
-| Header | Content |
+| Header | Value |
 |---|---|
-| `Genroks-Device` | The `device_id` |
-| `Genroks-Timestamp` | Unix seconds. The server rejects requests outside a small window |
-| `Genroks-Nonce` | Random, unique per request. The server rejects repeats inside the window |
-| `Genroks-Signature` | Base64 ECDSA P-256 signature over `timestamp + "\n" + nonce + "\n" + method + "\n" + path + "\n" + sha256(body)` |
+| `Genroks-Device` | the `device_id` |
+| `Genroks-Timestamp` | unix seconds; accepted within ±300 seconds of server time |
+| `Genroks-Nonce` | 16 random bytes, base64url without padding; accepted once per device within the window |
+| `Genroks-Signature` | base64 (standard, padded) ASN.1 DER ECDSA P-256 signature over SHA-256 of the canonical string |
 
-The server resolves the company from the device record. There is no organization field a device could set.
+Canonical string: seven lines joined with `\n`, no trailing newline.
 
-## Idempotency and ordering
+```text
+GENROKS-AGENT-SIG-V1
+POST
+/agent/v1/report
+1765370000
+AAECAwQFBgcICQoLDA0ODw
+dev_example0001
+<lowercase hex SHA-256 of the raw body bytes>
+```
 
-Every report has a unique `report_id`. A retry of the same report is accepted once and acknowledged again without side effects. Reports can arrive out of order: `scan.completed_at` decides which observation is newest, not arrival time.
+The path is the **logical** endpoint path above, not the full URL, so a reverse proxy that adds or removes a prefix does not break verification. The server must hash the raw body bytes it received, before any JSON parsing.
 
-## Report structure
+Test vector: [`signature.vector.json`](../protocol/v1/examples/signature.vector.json) (public key, inputs, canonical string, signature).
+
+## Enrollment
+
+The token (`gae_` plus 32 to 128 characters of `[A-Za-z0-9_-]`) is single use. The server stores its hash, ties it to one company (and optionally an employee), expires it, and marks it used in the same transaction that creates the device. The agent stores its key only after enrollment succeeds.
+
+## Reports
 
 | Field | Meaning |
 |---|---|
-| `device` | Hostname, OS family, name, version, build, architecture. Optional: serial number, model, `machine_id_hash` (an app-specific SHA-256, the raw machine id never leaves the device) |
-| `scan` | `scan_id`, `trigger` (`initial`, `scheduled`, `manual`, `retry`), `context` (`system` or `user`), start and end times |
-| `observations[]` | One per check: `check_id`, `collector_version`, `collected_at`, `status`, optional `error_category`, and `value` when collected |
+| `report_id` | Unique per report. Retries resend the identical bytes. The server accepts a `report_id` once and answers `duplicate: true` afterwards |
+| `device_id` | Must equal the signing device |
+| `device` | Hostname, OS (`family`, `name`, `version`, `build`, `arch`), optional `manufacturer`, `model`, `serial_number`, `machine_id_hash` |
+| `scan` | `scan_id`, `trigger` (`initial`, `scheduled`, `manual`), `started_at`, `completed_at` |
+| `observations` | One per check, always all five |
 
-Observation values per check are defined in the schema (`$defs/diskEncryption`, `screenLock`, `firewall`, `endpointProtection`, `osUpdates`). Their meaning and how each is collected is in [checks.md](checks.md).
+Reports can arrive late or out of order (the outbox). `scan.completed_at` decides which is newest, not arrival time.
 
-## Status values
+## Observations
 
-`collected`, `unsupported`, `not_applicable`, `permission_denied`, `timeout`, `error`. Everything except `collected` means unknown. An `error` names a coarse `error_category` (`tool_missing`, `command_failed`, `parse_failed`, `unexpected`) and never contains free text, because free text could contain local data.
-
-## Check identifiers
-
-Wire ids are stable snake_case: `disk_encryption`, `screen_lock`, `firewall`, `endpoint_protection`, `os_updates`. Genroks maps them to its own test ids and evidence requirements. See [backend-integration.md](backend-integration.md).
+| Field | Notes |
+|---|---|
+| `check_id` | `disk_encryption`, `screen_lock`, `firewall`, `endpoint_protection`, `os_updates` |
+| `collector_version` | Digits only. Changes when collection logic changes |
+| `collected_at` | When this observation was made |
+| `status` | `collected`, `unsupported`, `unavailable`, `not_applicable`, `permission_denied`, `timeout`, `error` |
+| `reason` | Required for `error` (`tool_missing`, `command_failed`, `parse_failed`, `unexpected`) and `unavailable` (`no_user_session`). Optional for `unsupported` (`platform`, `configuration`). Absent otherwise |
+| `value` | Present only when `collected`. Shapes per check in `report.schema.json` and explained in [checks.md](checks.md) |
 
 ## Versioning
 
-- `schema_version` is the major version. The agent sends it in every message.
-- The `collector_version` of each observation changes whenever collection logic changes, so the backend can tell a behavior change from a device change.
-- Breaking a field requires a new major version and a migration period where the API accepts both.
+`schema_version` is the protocol major version. The agent version (`agent.version`) and each `collector_version` are separate, so Genroks can tell a behavior change from a device change.
 
 ## Testing the contract
 
 ```sh
-go test ./internal/protocol   # validates examples and generated reports, and checks that invalid reports are rejected
+go test ./internal/protocol   # examples, generated reports, rejected mutations, signature vector
 ```

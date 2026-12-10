@@ -1,5 +1,5 @@
 {
-  "device_id": "dev_example0001",
+  "device_id": "dev_example0003",
   "server_time": "2026-12-10T08:00:00Z",
   "scan_interval_seconds": 86400,
   "heartbeat_interval_seconds": 14400

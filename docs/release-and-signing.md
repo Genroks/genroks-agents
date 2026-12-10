@@ -1,45 +1,52 @@
-# Release and signing
+# Releases and code signing
 
-Status: **deferred**. Signing is set up after the agent works and has been tested. This page records what will be needed so nothing is forgotten, and what happens without it.
+## Today
 
-## What happens without signing
+| | State |
+|---|---|
+| Build | `make dist VERSION=x.y.z`: static Go binaries for Windows, macOS and Linux (x64 and ARM64), built with `-trimpath`, plus `install.sh`, `install.ps1`, `VERSION` and `SHA256SUMS` |
+| Release | Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`, which builds `dist/` and attaches it to a GitHub release |
+| Distribution | The Genroks API serves the files (`AGENT_DIST_DIR`) or redirects to a release location (`AGENT_DOWNLOAD_BASE_URL`), see [backend-integration.md](backend-integration.md#configuration-api) |
+| Integrity | The install scripts refuse a binary whose SHA-256 does not match `SHA256SUMS` |
+| Signing | **None.** The checksums come over the same channel as the binaries, so they protect against corruption, not against a compromised server |
 
-Unsigned builds work for development and testing, but real users notice:
+This is enough for internal testing. It is not enough for customers.
 
-| OS | Unsigned installer downloaded in a browser | Notes |
-|---|---|---|
-| macOS | Gatekeeper blocks it ("cannot be opened because the developer cannot be verified"). Users must right-click, Open, or approve it in Settings | Binaries fetched by a script (for example with `curl`) are not quarantined, so a scripted install avoids the dialog. That is acceptable for testing, not a polished experience |
-| Windows | SmartScreen warns about an unknown publisher until the file has reputation. Users can choose "Run anyway" | A signed installer reduces warnings. Reputation builds over time |
-| Linux | `.deb` and `.rpm` install without signatures, but package repositories (apt, dnf) expect a signing key | Direct downloads are fine for early testing |
+## Before customer use
 
-Devices managed by an MDM can install unsigned packages that the administrator has approved, so early design partners can run on unsigned builds with guidance. Established agents from other vendors ship signed and notarized installers, which is the standard to meet before general availability.
+### macOS
 
-## What we will need
+- An Apple Developer ID Application certificate (Apple Developer Program membership of the company).
+- Sign with the hardened runtime: `codesign --sign "Developer ID Application: ..." --options runtime --timestamp genroks-agent-darwin-*`.
+- Notarize (`xcrun notarytool submit` of a zip with both binaries) and check the result. A command-line binary cannot be stapled; Gatekeeper checks notarization online on first run.
+- For managed deployment (MDM), a signed and notarized installer package (`.pkg`, Developer ID Installer certificate) that installs the binary and the LaunchDaemon. MDM can then also grant the agent rights without prompts.
+- Signing needs macOS: a macOS CI runner with the certificate in a temporary keychain.
 
-| Area | Needed | Notes |
-|---|---|---|
-| macOS | Apple Developer Program membership; a Developer ID Application certificate and a Developer ID Installer certificate; notarization with `notarytool`; stapling | Annual fee. Notarization runs in CI with API key credentials |
-| Windows | A code signing certificate or a cloud signing service | Options include an EV or OV certificate and Azure Trusted Signing. Check current requirements, price and eligibility when we get here |
-| Linux | A GPG signing key for deb and rpm repositories | Keep the private key offline or in a hardware-backed store |
-| All | Reproducible builds, checksums, an SBOM, and signed provenance (for example Sigstore cosign and SLSA provenance) | Lets customers verify what they run |
-| Updates | An update signing key separate from the installer certificates | See below |
+### Windows
 
-All signing keys live in a secrets manager or hardware module, never in the repository. Only protected release workflows can use them.
+- An Authenticode code signing certificate (OV or EV, or a cloud signing service), kept in a hardware module or the signing service, never in the repository.
+- Sign with a timestamp: `signtool sign /fd SHA256 /tr <timestamp server> /td SHA256 genroks-agent-windows-*.exe`.
+- Signed binaries build SmartScreen and endpoint protection reputation and let customers allow the agent by publisher.
+- Optional later: an MSI for deployment through Intune or Group Policy.
 
-## Update mechanism (undecided)
+### Linux and the checksums
 
-| Option | Idea | Trade-off |
-|---|---|---|
-| OS package repositories | Linux updates through apt or dnf, macOS and Windows through MDM or a periodic re-install | Least code, but relies on customers' tooling |
-| Self-update | The agent checks the heartbeat response for a newer version, downloads a signed artifact, verifies signature and checksum, replaces itself, and can roll back | Best experience, most security-critical code |
+- Sign `SHA256SUMS` (for example with minisign, GPG or Sigstore cosign) and publish the public key in this repository and on the Genroks website.
+- The install script then verifies the signature of `SHA256SUMS` with the pinned public key before trusting any checksum.
 
-Whichever is chosen: verify a cryptographic signature before installing, never accept unsigned artifacts, support rollback, and keep the update key separate and offline.
+### Supply chain
 
-## Release checklist (draft)
+- Software bill of materials per release (for example `cyclonedx-gomod`), attached to the release.
+- Build provenance (GitHub artifact attestations) so customers can check that a binary came from this repository's workflow.
+- `govulncheck` already runs in CI; Dependabot keeps the one dependency (`golang.org/x/sys`) current.
+- Reproducible builds: same Go version, `-trimpath`, version stamped from the tag; document how to rebuild and compare.
 
-1. All tests pass on Linux, macOS and Windows in CI. `make cross` builds six targets.
-2. Version bump and changelog entry. Tag `vX.Y.Z`.
-3. A protected workflow builds, signs, notarizes, generates the SBOM and provenance, and uploads artifacts with checksums.
-4. Smoke test installers on clean virtual machines for each OS.
-5. Staged rollout: Genroks' own devices, then design partners, then everyone.
-6. Publish release notes. Keep the previous version available for rollback.
+## Updates
+
+Undecided ([progress.md](progress.md)). The agent has no self-update and Genroks cannot instruct it to download or run anything. Options:
+
+1. Run the install command again (works today, keeps the connection).
+2. Software deployment tools (MDM, Intune, package managers) with signed packages.
+3. A self-update limited to signed releases: the agent would check the release signature against a key built into it, never act on a URL or command from the server, and keep the previous version to roll back.
+
+Option 3 is convenient but is the most security-sensitive feature the agent would have; it needs its own decision record and review before any code.

@@ -1,26 +1,28 @@
-# 0006: Device identity and signed requests
+# 0006: Device keys and signed requests
 
-Status: **Proposed** (needs sign-off before the enrollment code is written)
+Status: Accepted (2026-12-10)
 
 ## Context
 
-Every report must be attributable to one device in one organization, without shipping an organization-wide secret in an installer, and be protected against replay and cross-tenant submission.
+Every report must be attributable to one device in one company, without shipping an organization-wide secret in an installer, and must be protected against tampering, replay and cross-tenant submission.
 
-## Decision (proposed)
+## Decision
 
-1. **Enrollment token.** One-time, short-lived, tied to one company (and optionally one employee) by the server. Only its hash is stored. Prefix `gae_`.
-2. **Device key pair.** ECDSA P-256, generated on the device. The private key never leaves it. Stored with OS protection where available (DPAPI, Keychain), otherwise a root-only file.
-3. **Signed requests.** After enrollment, every request carries a timestamp, a nonce and a signature over the body hash. The server looks up the device by `device_id`, verifies the signature against the registered public key, rejects stale timestamps and repeated nonces, and derives the company from the device record.
-4. **Revocation and rotation.** Revocation is a flag on the device. Rotation is re-enrollment.
+1. **Enrollment token.** Genroks issues a one-time token (`gae_` plus random characters), tied to one company and optionally one employee, with an expiry. The server stores only its hash. The token is used once, by `POST /agent/v1/enroll`, the only unsigned call.
+2. **Device key.** The agent generates an ECDSA P-256 key pair on the device and sends only the public key at enrollment. The private key stays in the agent's state directory (root only on Linux and macOS, SYSTEM and Administrators only on Windows).
+3. **Signed requests.** Every later call carries four headers: `Genroks-Device`, `Genroks-Timestamp` (unix seconds), `Genroks-Nonce` (16 random bytes, base64url) and `Genroks-Signature`. The signature is ECDSA P-256 over SHA-256, ASN.1 DER, base64, of the canonical string defined in [protocol.md](../protocol.md). It covers the method, the logical path, the timestamp, the nonce, the device id and the SHA-256 of the exact body.
+4. **Server checks.** Look up the device, refuse revoked devices, verify the signature, accept timestamps within 300 seconds and each nonce once, then derive the company from the device record. A report's `device_id` must match the signer.
+5. **Clock skew.** A `clock_skew` error includes `server_time`, and the agent adopts the offset and retries once.
+6. **Revocation and rotation.** Revocation is a flag on the device record; the agent then stays idle. Rotation is a new enrollment with a new token (`install --reenroll`).
+
+A shared test vector (`protocol/v1/examples/signature.vector.json`) is verified by both the agent and the Genroks API, so the two implementations cannot drift apart.
 
 ## Alternatives
 
-- **Mutual TLS with per-device certificates.** Strong, but needs an internal CA, certificate lifecycle and works poorly behind TLS-inspecting proxies.
-- **Long-lived bearer token per device.** Simple, but a stolen token is replayable and there is no proof of key possession.
-- **Short-lived JWT issued after a signed challenge.** A good middle ground if per-request signing proves awkward for the API stack.
+- **Mutual TLS with device certificates.** Strong, but needs an internal CA and certificate lifecycle, and breaks behind TLS-inspecting proxies, which are common in companies.
+- **Long-lived bearer token.** Simple, but a stolen token can be replayed and proves nothing about key possession.
 
 ## Consequences
 
-- Request signing must be implemented identically in Go (agent) and TypeScript (API), and tested with shared vectors in `protocol/v1/examples`.
-- Behind corporate proxies, signing the body works where mutual TLS may not.
-- Final choice is the CTO's. See the open question in [progress.md](../progress.md).
+- Works behind corporate proxies and reverse proxies (the signature covers a logical path, not the full URL).
+- On Windows the key is protected by the directory ACL. Also wrapping it with DPAPI is planned hardening.
