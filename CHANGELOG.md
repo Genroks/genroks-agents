@@ -15,6 +15,9 @@ Notable changes to the agent and the protocol. Format: [Keep a Changelog](https:
 - Shared signature test vector used by the agent and the Genroks API.
 - End-to-end test (`go test -tags e2e`) against a running Genroks API, also used by the contract test in the Genroks repository.
 - Documentation: installation, testing plan for real computers, server-side use of the data, releases and signing, development, progress.
+- Readable terminal output: `install`, `status` and `uninstall` show each step with color and symbols on a terminal (plain text otherwise, `NO_COLOR` respected), and `install` ends with the five settings Genroks received.
+- `scan --summary`: what the agent reports for this computer, in plain words, so anyone can check it.
+- The install scripts show the same banner and a "Downloaded and verified" step; `install --no-banner` avoids a second banner.
 
 ### Changed
 - Protocol v1 reworked before any release: shared `common.schema.json`, `reason` replaces `error_category`, new `unavailable` status, no `sent_at` and no scan `context`, an unenroll message, and richer values (screen lock mechanism, product built-in flag and signature currency, pending update counts, last installed update).

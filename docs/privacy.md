@@ -44,7 +44,7 @@ Over HTTPS to the employer's Genroks account. Visible to people the employer has
 
 ## Transparency for employees
 
-Employers should tell employees, before installation, what is listed above. A template notice will be added here before general availability. Corporate and personally owned (BYOD) devices may call for different policies, and installing software alone does not make processing lawful: the employer assesses lawful basis, proportionality and any works council rights.
+Employers should tell employees, before installation, what is listed above. Genroks offers a short note to share (Endpoint agents, How it works, "Tell your team"), and anyone can see in plain words what the agent reports for their computer with `genroks-agent scan --summary`. Corporate and personally owned (BYOD) devices may call for different policies, and installing software alone does not make processing lawful: the employer assesses lawful basis, proportionality and any works council rights.
 
 ## Technical safeguards
 

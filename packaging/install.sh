@@ -28,8 +28,22 @@ EOF
 }
 
 fail() {
-	printf 'genroks install: %s\n' "$1" >&2
+	printf '  %s%s%s %s\n' "$RED" "$CROSS" "$RESET" "$1" >&2
 	exit 1
+}
+
+# Same look as the agent: color and symbols on a terminal with a UTF-8 locale, plain text otherwise.
+RED="" GREEN="" BRAND="" DIM="" RESET="" CHECK="+" CROSS="x" MARK="*"
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ]; then
+	ESC=$(printf '\033')
+	RED="$ESC[31m" GREEN="$ESC[32m" BRAND="$ESC[1;38;5;33m" DIM="$ESC[2m" RESET="$ESC[0m"
+	case "${LC_ALL:-${LC_CTYPE:-${LANG:-UTF-8}}}" in
+	*UTF-8* | *utf-8* | *UTF8* | *utf8*) CHECK="✓" CROSS="✗" MARK="◆" ;;
+	esac
+fi
+
+done_step() {
+	printf '  %s%s%s %-34s%s%s%s\n' "$GREEN" "$CHECK" "$RESET" "$1" "$DIM" "$2" "$RESET"
 }
 
 while [ $# -gt 0 ]; do
@@ -70,7 +84,11 @@ done
 
 [ -n "$SERVER" ] || fail "--server is required"
 [ -n "$TOKEN" ] || fail "--token is required"
-[ "$(id -u)" -eq 0 ] || fail "run this as root, for example: curl -fsSL ... | sudo sh -s -- --server ... --token ..."
+
+if [ -z "$BINARY" ]; then
+	printf '\n  %s%s Genroks Agent%s\n    %sRead-only security checks for Genroks%s\n\n' "$BRAND" "$MARK" "$RESET" "$DIM" "$RESET"
+fi
+[ "$(id -u)" -eq 0 ] || fail "Administrator rights needed: run it as curl -fsSL ... | sudo sh -s -- --server ... --token ..."
 
 case "$SERVER" in
 https://*) ;;
@@ -97,6 +115,12 @@ if [ "$OS" = darwin ] && [ "$ARCH" = amd64 ] && [ "$(sysctl -n hw.optional.arm64
 fi
 
 NAME="genroks-agent-$OS-$ARCH"
+case "$OS-$ARCH" in
+darwin-arm64) PLATFORM="macOS, Apple silicon" ;;
+darwin-amd64) PLATFORM="macOS, Intel" ;;
+linux-amd64) PLATFORM="Linux, x86-64" ;;
+*) PLATFORM="Linux, ARM64" ;;
+esac
 WORK=$(mktemp -d 2>/dev/null || mktemp -d -t genroks)
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 1' INT TERM
@@ -118,20 +142,26 @@ else
 	if [ -n "$ALLOW_HTTP" ]; then
 		PROTO="=http,https"
 	fi
-	echo "Downloading the Genroks agent for $OS/$ARCH..."
+	printf '  %sDownloading the agent for %s...%s' "$DIM" "$PLATFORM" "$RESET"
 	# Redirects (e.g. to a release download page) must not downgrade the protocol either.
 	curl -fsSL --proto "$PROTO" --proto-redir "$PROTO" --retry 3 -o "$WORK/genroks-agent" "$SERVER/agent/v1/download/$NAME" ||
-		fail "download failed from $SERVER"
+		{ printf '\n'; fail "download failed from $SERVER"; }
 	curl -fsSL --proto "$PROTO" --proto-redir "$PROTO" --retry 3 -o "$WORK/SHA256SUMS" "$SERVER/agent/v1/download/SHA256SUMS" ||
-		fail "could not download the checksums"
+		{ printf '\n'; fail "could not download the checksums"; }
 	EXPECTED=$(awk -v n="$NAME" '$2 == n || $2 == "*" n {print $1}' "$WORK/SHA256SUMS")
-	[ -n "$EXPECTED" ] || fail "no checksum is published for $NAME"
+	[ -n "$EXPECTED" ] || { printf '\n'; fail "no checksum is published for $NAME"; }
 	ACTUAL=$(sha256 "$WORK/genroks-agent")
-	[ "$EXPECTED" = "$ACTUAL" ] || fail "checksum mismatch for $NAME, refusing to install"
+	[ "$EXPECTED" = "$ACTUAL" ] || { printf '\n'; fail "checksum mismatch for $NAME, refusing to install"; }
+	if [ -t 1 ]; then printf '\r\033[2K'; else printf '\n'; fi
+	done_step "Downloaded and verified" "$PLATFORM, SHA-256 checked"
 fi
 chmod 0755 "$WORK/genroks-agent"
 
 set -- install --server "$SERVER" --token "$TOKEN"
+# The banner was printed above; a file passed with --binary prints its own.
+if [ -z "$BINARY" ]; then
+	set -- "$@" --no-banner
+fi
 if [ -n "$ALLOW_HTTP" ]; then
 	set -- "$@" --allow-insecure-http
 fi

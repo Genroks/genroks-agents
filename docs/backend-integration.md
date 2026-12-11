@@ -11,16 +11,17 @@ Design rule: no separate evidence store. An enrolled computer is an **asset**, i
 | `protocol/v1` copy | The canonical schemas, examples and signature vector, copied by `apps/api/scripts/sync-agent-protocol.mjs`. A test fails when the copy and this repository drift apart. |
 | Agent API (`/agent/v1/...`) | Enroll, report, heartbeat, unenroll, plus install scripts and downloads. No user session: a one-time token, then the device's signature. |
 | Signature guard | Verifies the signature over the exact request bytes, the clock window (5 minutes) and the nonce (never seen before), and that the device is active. The company always comes from the device record. |
-| Admin API | Create an install command (company administrators), list agents, revoke an agent. |
+| Admin API | Overview for the Endpoint agents page, one agent with its recent checks, approve exceptions, create an install command (company administrators) and follow whether it was used, cancel unused commands, revoke an agent. |
 | Policy | Turns facts into the asset's settings (below). Pure and tested. |
 
 Data (four tables): enrollment tokens (only a hash), devices (public key, status, device facts, latest observations), reports (every accepted report with the SHA-256 of its exact bytes, for provenance), nonces (kept 10 minutes).
 
 ## Enrollment
 
-1. An administrator creates an install command, optionally naming the employee who uses the computer. The token is valid once, for 7 days; Genroks stores only its hash.
+1. An administrator creates an install command, optionally naming the employee who uses the computer or the asset it is for. The token is valid once, for 7 days; Genroks stores only its hash.
 2. The agent enrolls with the token and its public key. In one transaction Genroks claims the token, finds or creates the asset and creates the device:
-   - an earlier agent on the same computer (same hashed machine id): its asset, the earlier agent is replaced;
+   - the asset the install command was created for;
+   - otherwise an earlier agent on the same computer (same hashed machine id): its asset, the earlier agent is replaced;
    - otherwise a computer in the inventory with the same serial number: that asset;
    - otherwise a new asset in "Laptops & Desktops", named after the hostname, marked as added by the agent.
 3. The named employee becomes the owner when the asset has none.
@@ -49,9 +50,13 @@ The thresholds are Genroks defaults for now; company-specific values are an open
 
 ## Exceptions and edits
 
-- While an agent reports for a computer, people cannot overwrite its settings; they can approve an **exception** with a reason for a setting that is not in place. The exception stays across scans until the setting is in place.
+- While an agent reports for a computer, people cannot overwrite its settings; they can approve an **exception** with a reason for a setting that is not in place (Endpoint agents page, the computer's panel). Genroks records who approved it and when, and writes it to the audit log. The exception stays across scans until the setting is in place.
 - A record from the agent counts for 7 days (a hand-entered record: about 6 months). After that the computer shows "no agent report in the last 7 days".
 - Without an active agent (revoked, uninstalled) the record can be edited by hand again.
+
+## The Endpoint agents page
+
+A page of its own in Genroks (next to Assets) shows every computer with an agent: how many report, meet A.8.1 or need attention, each of the five settings across all computers, and per computer the facts, Genroks' reading, exceptions, A.8.1 status and its recent checks. It also lists laptops and desktops in Assets that have no agent yet (with an install command for exactly that asset) and install commands nobody used yet (which can be cancelled). The install dialog waits for the computer to connect and shows its first check. A "How it works" tab explains what the agent reads and never reads, and offers a note for employees.
 
 ## Revoke, uninstall, offline
 

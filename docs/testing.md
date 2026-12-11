@@ -28,12 +28,14 @@ Build or download the release (`make dist VERSION=0.1.0-test`) and copy the file
 
 ```sh
 chmod +x genroks-agent-darwin-arm64
-sudo ./genroks-agent-darwin-arm64 scan        # as root, like the installed agent
-./genroks-agent-darwin-arm64 scan             # without rights: some checks say permission_denied
+sudo ./genroks-agent-darwin-arm64 scan --summary   # plain words, as root like the installed agent
+sudo ./genroks-agent-darwin-arm64 scan             # the exact JSON report
+./genroks-agent-darwin-arm64 scan --summary        # without rights: some settings cannot be read
 ```
 
 ```powershell
 # PowerShell "Run as administrator"
+.\genroks-agent-windows-amd64.exe scan --summary
 .\genroks-agent-windows-amd64.exe scan
 ```
 
@@ -71,13 +73,13 @@ Setup, once, on the machine that runs Genroks (see [install.md](install.md#test-
 
 On each test computer:
 
-1. In Genroks, Assets, **Install agent**, pick the person who uses the computer, copy the command and run it.
-2. Expect: "Connected as device ...", "First report sent to Genroks.", "Done.".
-3. In Genroks: the computer is in Laptops & Desktops with the **Agent** label, owned by the chosen person; the edit dialog shows the agent's readings with reasons for anything unknown or not in place. Compare them with Part A.
+1. In Genroks, **Endpoint agents**, **Install agent**, pick the person who uses the computer, choose the operating system and follow the steps. Keep the dialog open.
+2. Expect in the terminal: the banner, then "Downloaded and verified", "Connected to Genroks", "Installed, checks once a day", "First check sent to Genroks" and the five settings Genroks received. Expect in the dialog: "connected", then the first check with the same five settings.
+3. In Genroks, **Endpoint agents**: the computer is listed with its five settings, owned by the chosen person; its panel shows the facts, reasons for anything unknown or not in place, the A.8.1 status and the first check in the history. Compare with Part A. In Assets the computer has the **Agent** label.
 4. Schedule: `systemctl list-timers genroks-agent.timer` (Linux), `sudo launchctl print system/com.genroks.agent` (macOS), `schtasks /Query /TN "\Genroks\Genroks Agent" /V /FO LIST` (Windows).
 5. Scheduled context. The first scan ran from your terminal; later scans run under the OS scheduler (sandboxed systemd service, launchd daemon, Task Scheduler as SYSTEM), which can see the signed-in user's settings differently. Trigger a scheduled run (`sudo systemctl start genroks-agent.service`, `sudo launchctl kickstart -k system/com.genroks.agent`, `schtasks /Run /TN "\Genroks\Genroks Agent"`) and check `agent.log` for a clean run. On Linux, also scan once inside the same sandbox: `sudo systemd-run --pipe --wait -p ProtectHome=read-only -p ProtectSystem=full -p PrivateTmp=yes -p NoNewPrivileges=yes /usr/local/bin/genroks-agent scan`. On all systems, compare the next daily report (time in `status`) with Part A, especially the screen lock.
 6. `genroks-agent status` (as administrator): connected, last scan, next scan within about a day, nothing waiting.
-7. Approve an exception for a setting that is not in place, with a reason. Run `genroks-agent run --scan-now`: the exception stays.
+7. In the computer's panel, approve an exception for a setting that is not in place, with a reason: the panel shows who approved it and when. Run `genroks-agent run --scan-now`: the exception stays.
 8. Leave the computer on for a few hours: `agent.log` shows hourly runs and no repeated scan before the next one is due.
 9. Network off, `run --scan-now`: the report waits (`status`); network on, next run sends it.
 10. Revoke the agent in Genroks, then `run --scan-now`: Genroks refuses the report, the log says revoked, `status` shows it, later runs stay idle.

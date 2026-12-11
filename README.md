@@ -50,7 +50,7 @@ Full instructions, including a local test server: [docs/install.md](docs/install
 
 | Command | What it does |
 |---|---|
-| `genroks-agent scan` | Runs every check now and prints the report. Sends nothing. |
+| `genroks-agent scan [--summary]` | Runs every check now and prints the report (`--summary`: in plain words). Sends nothing. |
 | `genroks-agent install --server URL --token TOKEN` | Installs, connects to Genroks, runs the first check. |
 | `genroks-agent status` | Connection, last and next scan, waiting reports, last problem. |
 | `genroks-agent run [--scan-now]` | What the OS scheduler runs hourly: send, scan when due, heartbeat. |
@@ -61,7 +61,7 @@ Full instructions, including a local test server: [docs/install.md](docs/install
 Requires Go (version in `go.mod`). No cgo, no system libraries.
 
 ```sh
-make build && ./bin/genroks-agent scan   # try it locally, nothing is sent
+make build && ./bin/genroks-agent scan --summary   # try it locally, nothing is sent
 make check                               # format, vet for all three OS, tests
 make dist                                # binaries, install scripts and SHA256SUMS in dist/
 ```

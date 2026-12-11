@@ -4,7 +4,7 @@ Last updated: 2026-12-11.
 
 ## Status
 
-Alpha, for internal testing on Windows, macOS and Linux computers. The agent and the Genroks server side work end to end: install with one command, enrollment, daily signed reports, the computer's asset updated with Genroks' reading, exceptions, revoke and uninstall. Confirmed on Linux (Ubuntu); macOS and Windows checks follow vendor documentation and need the manual test plan ([testing.md](testing.md)).
+Alpha, for internal testing on Windows, macOS and Linux computers. The agent and the Genroks server side work end to end: install with one command (guided, with live confirmation), enrollment, daily signed reports, the Endpoint agents page in Genroks, the computer's asset updated with Genroks' reading, exceptions, revoke and uninstall. Confirmed on Linux (Ubuntu, enrolled against a local Genroks); macOS and Windows checks follow vendor documentation and need the manual test plan ([testing.md](testing.md)).
 
 ## Done
 
@@ -18,6 +18,7 @@ Alpha, for internal testing on Windows, macOS and Linux computers. The agent and
 - Installer (`genroks-agent install`, update by running it again, `--reenroll`, `uninstall`) and `curl` and PowerShell bootstrap scripts with checksum verification (ADR 0008).
 - CI on all three operating systems, release workflow, `make dist`.
 - End-to-end test (`-tags e2e`) used by the contract test in genroks-v2.
+- Terminal output for people: steps with color and symbols (plain text when piped), the settings Genroks received after install, `status`, `uninstall`, and `scan --summary` in plain words.
 
 ### Genroks server (genroks-v2)
 
@@ -26,17 +27,19 @@ Alpha, for internal testing on Windows, macOS and Linux computers. The agent and
 - Enrollment matches an earlier agent on the same computer, then the serial number, then creates an asset; assigns the named employee.
 - Reports stored once with the hash of their bytes; only the newest scan updates the asset.
 - Policy from facts to the asset's five settings (unknown stays unknown, with a reason); agent records count for 7 days; exceptions survive scans; people cannot overwrite agent readings.
-- Asset module: "Install agent" dialog with copyable commands, Agent label (and offline hint) per computer, agent readings with reasons and exceptions in the edit dialog, revoke.
+- Asset module: "Install agent", Agent label (and offline hint) per computer linking to the computer on the Endpoint agents page, a read-only summary of the readings in the edit dialog.
+- Endpoint agents page (sidebar, next to Assets): computers reporting, meeting A.8.1 and needing attention; each setting across all computers (also a filter); per computer the facts, reasons, exceptions with who approved them and when, A.8.1 status and recent checks; laptops and desktops without an agent (install for exactly that asset); install commands not used yet (cancel); a "How it works" guide with a note for employees.
+- Guided install: what will happen, instructions per operating system, then a live confirmation and the first check. Migration `20261211100000_agent_token_asset` (additive) links an install command to an asset.
 - Release files served by the API or redirected (`AGENT_DIST_DIR`, `AGENT_DOWNLOAD_BASE_URL`).
 - Tests: protocol contract, signatures, enrollment, replay and clock checks, ingestion, policy, downloads, and the contract test with the real agent.
 
 ## Next
 
 1. Run the manual plan on the three test computers; turn every finding into a parser test and a fix; remove **(verify)** marks that are confirmed.
-2. Apply the migration on the shared test environment and test the install commands there.
+2. Apply the migrations on the shared test environment and test the install commands there.
 3. Code signing and notarization ([release-and-signing.md](release-and-signing.md)) before any customer computer.
 4. Windows screen lock through sleep and "require sign-in on wake".
-5. A device overview: agents per company, offline, outdated versions.
+5. Notify admins when a computer stops reporting or a setting stops being in place; show outdated agent versions on the Endpoint agents page.
 
 ## Open questions
 

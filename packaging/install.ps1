@@ -23,10 +23,20 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
+# Same look as the agent. Symbols every console font has (Windows Terminal: full Unicode).
+$check = if ($env:WT_SESSION) { [string][char]0x2713 } else { [string][char]0x221A }
+$mark = if ($env:WT_SESSION) { [string][char]0x25C6 } else { [string][char]0x25A0 }
+if (-not $Binary) {
+    Write-Host ''
+    Write-Host "  $mark Genroks Agent" -ForegroundColor Cyan
+    Write-Host '    Read-only security checks for Genroks' -ForegroundColor DarkGray
+    Write-Host ''
+}
+
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    throw 'genroks install: open PowerShell with "Run as administrator" and run the command again.'
+    throw 'genroks install: administrator rights needed. Open PowerShell with "Run as administrator" and run the command again.'
 }
 
 $Server = $Server.Trim().TrimEnd('/')
@@ -54,7 +64,8 @@ try {
     }
     else {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-        Write-Host "Downloading the Genroks agent for windows/$goArch..."
+        $platform = if ($goArch -eq 'arm64') { 'Windows, ARM64' } else { 'Windows, x64' }
+        Write-Host "  Downloading the agent for $platform..." -ForegroundColor DarkGray
         Invoke-WebRequest -UseBasicParsing -Uri "$Server/agent/v1/download/$name" -OutFile $exe
         # Saved to a file: a release host may serve it as binary, which .Content would not decode.
         $sumsFile = Join-Path $work 'SHA256SUMS'
@@ -70,9 +81,14 @@ try {
         if (-not $expected) { throw "genroks install: no checksum is published for $name" }
         $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
         if ($actual -ne $expected) { throw "genroks install: checksum mismatch for $name, refusing to install" }
+        Write-Host "  $check " -ForegroundColor Green -NoNewline
+        Write-Host ('Downloaded and verified'.PadRight(34)) -NoNewline
+        Write-Host "$platform, SHA-256 checked" -ForegroundColor DarkGray
     }
 
     $agentArgs = @('install', '--server', $Server, '--token', $Token)
+    # The banner was printed above; a file passed with -Binary prints its own.
+    if (-not $Binary) { $agentArgs += '--no-banner' }
     if ($AllowInsecureHttp) { $agentArgs += '--allow-insecure-http' }
     if ($Reenroll) { $agentArgs += '--reenroll' }
     & $exe @agentArgs

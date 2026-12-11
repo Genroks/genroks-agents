@@ -13,9 +13,9 @@ The agent installs with one command that an administrator copies from Genroks. I
 
 ## Install
 
-1. In Genroks, open **Assets** and choose **Install agent** (company administrators).
+1. In Genroks, open **Endpoint agents** (or **Assets**) and choose **Install agent** (company administrators). For a computer already listed under "Laptops and desktops without an agent", choose **Install** next to it, so the agent reports for that asset.
 2. Optionally pick the employee who uses the computer: they become its owner if it has none.
-3. Copy the command for the computer's operating system and run it there.
+3. Pick the operating system, follow the three steps shown and run the command on the computer. The dialog waits for the computer, confirms when it connects and shows its first check.
 
 ```sh
 # macOS and Linux, in Terminal
@@ -38,7 +38,37 @@ What the command does:
    - runs the first check and sends the report,
    - registers the hourly schedule.
 
-The computer then appears in Genroks under Assets, in "Laptops & Desktops", with an **Agent** label. If it was already in the inventory with the same serial number, the existing asset is used.
+The computer then appears in Genroks under **Endpoint agents** and in Assets ("Laptops & Desktops", with an **Agent** label). An install command created for a listed computer uses that asset; otherwise a computer already in the inventory with the same serial number is used.
+
+In the terminal, the installer shows each step and then exactly what Genroks received:
+
+```text
+  ◆ Genroks Agent
+    Read-only security checks for Genroks
+
+  ✓ Downloaded and verified            macOS, Apple silicon, SHA-256 checked
+  ✓ Connected to Genroks               device cm0example0device0id0000
+  ✓ Installed, checks once a day       /usr/local/bin/genroks-agent
+  ✓ First check sent to Genroks        5 of 5 settings read
+
+  What Genroks received
+    Disk encryption       Encrypted with FileVault
+    Screen lock           Locks after 5 min, password 5 s later
+    Firewall              On (macOS)
+    Malware protection    XProtect (built in)
+    Automatic updates     Automatic
+
+  Genroks compares these settings with your company's requirements.
+
+  All set. This computer is checked once a day, nothing else to do.
+  The agent only reads settings: it changes nothing and has no window.
+
+  Status      sudo genroks-agent status
+  See a check sudo genroks-agent scan --summary
+  Remove      sudo genroks-agent uninstall
+```
+
+Colors and symbols appear only in a terminal; piped output and logs stay plain text. `NO_COLOR=1` turns colors off.
 
 ### Where it lives
 
@@ -61,7 +91,7 @@ sudo genroks-agent run --scan-now  # check and report now instead of waiting
 & "C:\Program Files\Genroks\Agent\genroks-agent.exe" run --scan-now
 ```
 
-`status` shows the connection, the last and next scan, reports waiting to be sent and the last problem. `genroks-agent scan` (no installation needed) prints what the agent would report, without sending anything.
+`status` shows the connection, the last and next check, reports waiting to be sent and the last problem. `genroks-agent scan --summary` (no installation needed) shows in plain words what the agent reports for this computer, without sending anything; `genroks-agent scan` prints the exact report as JSON.
 
 ## Install from a file
 
