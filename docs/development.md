@@ -4,12 +4,12 @@ Read [AGENTS.md](../AGENTS.md) first: the hard rules (read-only, no remote comma
 
 ## Setup
 
-Go as in `go.mod`, nothing else: no cgo, no system libraries.
+Go as in `go.mod` and GNU make, nothing else: no cgo, no system libraries. (`npx make` runs an unrelated npm package that cannot read this Makefile.)
 
 ```sh
-make build && ./bin/genroks-agent scan   # what this machine would report; nothing is sent
+make build && ./bin/genroks-agent scan --summary   # what this machine would report; nothing is sent
 make check                               # format, vet for Linux, macOS and Windows, tests
-make dist VERSION=0.1.0-test             # release files in dist/
+make dist VERSION=0.1.0-test             # release files in dist/ (replaced only when the build succeeds)
 ```
 
 ## Layout

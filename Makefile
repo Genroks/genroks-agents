@@ -28,23 +28,28 @@ fmt:
 fmt-check:
 	@test -z "$$(gofmt -l cmd internal)" || (echo "gofmt needed:"; gofmt -l cmd internal; exit 1)
 
-## cross: build every release target into dist/
+## cross: build every release target into $(OUT) (default dist/)
+OUT ?= dist
 cross:
-	@mkdir -p dist
+	@mkdir -p $(OUT)
 	@for t in $(TARGETS); do \
 		os=$${t%/*}; arch=$${t#*/}; ext=""; [ $$os = windows ] && ext=".exe"; \
 		echo "build $$os/$$arch"; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o dist/genroks-agent-$$os-$$arch$$ext ./cmd/genroks-agent || exit 1; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(OUT)/genroks-agent-$$os-$$arch$$ext ./cmd/genroks-agent || exit 1; \
 	done
 
-## dist: everything the Genroks server publishes for installs (binaries, scripts, checksums)
-dist: clean cross
-	cp packaging/install.sh packaging/install.ps1 dist/
-	echo "$(VERSION)" > dist/VERSION
-	cd dist && sha256sum genroks-agent-* install.sh install.ps1 VERSION > SHA256SUMS
+## dist: everything the Genroks server publishes for installs (binaries, scripts, checksums). Built in
+## dist.new and swapped in at the end, so a failed build never leaves a test server without files.
+dist:
+	rm -rf dist.new
+	$(MAKE) --no-print-directory cross OUT=dist.new
+	cp packaging/install.sh packaging/install.ps1 dist.new/
+	echo "$(VERSION)" > dist.new/VERSION
+	cd dist.new && sha256sum genroks-agent-* install.sh install.ps1 VERSION > SHA256SUMS
+	rm -rf dist && mv dist.new dist
 	@echo "dist/ is ready ($(VERSION))"
 
 check: fmt-check vet cross-vet test
 
 clean:
-	rm -rf bin dist
+	rm -rf bin dist dist.new
