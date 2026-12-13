@@ -36,7 +36,7 @@ fail() {
 RED="" GREEN="" BRAND="" DIM="" RESET="" CHECK="+" CROSS="x" MARK="*"
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ]; then
 	ESC=$(printf '\033')
-	RED="$ESC[31m" GREEN="$ESC[32m" BRAND="$ESC[1;38;5;33m" DIM="$ESC[2m" RESET="$ESC[0m"
+	RED="${ESC}[31m" GREEN="${ESC}[32m" BRAND="${ESC}[1;38;5;33m" DIM="${ESC}[2m" RESET="${ESC}[0m"
 	case "${LC_ALL:-${LC_CTYPE:-${LANG:-UTF-8}}}" in
 	*UTF-8* | *utf-8* | *UTF8* | *utf8*) CHECK="✓" CROSS="✗" MARK="◆" ;;
 	esac

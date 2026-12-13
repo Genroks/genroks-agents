@@ -4,6 +4,10 @@ Notable changes to the agent and the protocol. Format: [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-13
+
+First release, for internal testing by Genroks staff. Builds are not code signed yet ([docs/release-and-signing.md](docs/release-and-signing.md)).
+
 ### Added
 - Collectors for disk encryption, screen lock, firewall, antivirus or EDR and OS updates on Windows, macOS and Linux.
 - Device facts on all three operating systems: OS name, version and build, manufacturer, model, serial number (placeholders dropped) and a hashed machine id.
