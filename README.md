@@ -84,4 +84,4 @@ make dist                                # binaries, install scripts and SHA256S
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The repository is private for now and will be made public, so it is written to be public-safe from the first commit.
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The repository is public, and so are its releases: anyone can read what the agent does and check the published checksums.

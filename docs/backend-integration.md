@@ -69,8 +69,8 @@ A page of its own in Genroks (next to Assets) shows every computer with an agent
 | Variable | Purpose |
 |---|---|
 | `AGENT_PUBLIC_API_URL` | Address of the API as computers reach it (defaults to `API_BASE_URL`). An http address adds `--allow-insecure-http` to install commands, for test networks. |
-| `AGENT_DIST_DIR` | Release files (`make dist` output) served directly. |
-| `AGENT_DOWNLOAD_BASE_URL` | Where to redirect release files that are not in `AGENT_DIST_DIR`. |
+| `AGENT_DIST_DIR` | Release files (`make dist` output) served directly, for local testing. |
+| `AGENT_DOWNLOAD_BASE_URL` | Where to redirect release files that are not in `AGENT_DIST_DIR`. Production: `https://github.com/Genroks/genroks-agents/releases/latest/download` (new installs always get the newest release), or `.../releases/download/vX.Y.Z` to pin one. |
 | `AGENT_LATEST_VERSION` | Newest version reported to agents (informational), else `VERSION` in `AGENT_DIST_DIR`. |
 
 ## Not done yet

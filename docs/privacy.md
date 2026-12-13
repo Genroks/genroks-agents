@@ -48,4 +48,4 @@ Employers should tell employees, before installation, what is listed above. Genr
 
 ## Technical safeguards
 
-Read-only operation, outbound HTTPS only, no command channel, allowlisted tools, strict schemas with size limits, signed requests with a device key that never leaves the computer, revocable devices, and source code that can be inspected once the repository is public.
+Read-only operation, outbound HTTPS only, no command channel, allowlisted tools, strict schemas with size limits, signed requests with a device key that never leaves the computer, revocable devices, and public source code that anyone can inspect.

@@ -4,7 +4,7 @@ The Genroks agent runs on employee computers with administrator rights. We treat
 
 ## Reporting a vulnerability
 
-Please do not open a public issue for a security problem. The dedicated security contact is set up before this repository becomes public (tracked in [docs/progress.md](docs/progress.md)). Until then, report privately to the Genroks maintainers.
+Please do not open a public issue for a security problem. Report it privately through GitHub: the repository's **Security** tab, **Report a vulnerability**. Only the maintainers see the report.
 
 ## Guarantees a report can be measured against
 

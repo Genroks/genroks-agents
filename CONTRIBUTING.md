@@ -1,6 +1,6 @@
 # Contributing
 
-The repository is private for now and will be opened later. Until then only the Genroks team contributes, but everything is written as if it were already public.
+The repository is public. Please open an issue before a larger change, and report security problems privately (see [SECURITY.md](SECURITY.md)).
 
 ## Ground rules
 

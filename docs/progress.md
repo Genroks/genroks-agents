@@ -30,7 +30,7 @@ Alpha, for internal testing on Windows, macOS and Linux computers. The agent and
 - Asset module: "Install agent", Agent label (and offline hint) per computer linking to the computer on the Endpoint agents page, a read-only summary of the readings in the edit dialog.
 - Endpoint agents page (sidebar, next to Assets): computers reporting, meeting A.8.1 and needing attention; each setting across all computers (also a filter); per computer the facts, reasons, exceptions with who approved them and when, A.8.1 status and recent checks; laptops and desktops without an agent (install for exactly that asset); install commands not used yet (cancel); a "How it works" guide with a note for employees.
 - Guided install: what will happen, instructions per operating system, then a live confirmation and the first check. Migration `20261211100000_agent_token_asset` (additive) links an install command to an asset.
-- Release files served by the API or redirected (`AGENT_DIST_DIR`, `AGENT_DOWNLOAD_BASE_URL`).
+- Release files served by the API or redirected (`AGENT_DIST_DIR`, `AGENT_DOWNLOAD_BASE_URL`). Production redirects to the public GitHub release.
 - Tests: protocol contract, signatures, enrollment, replay and clock checks, ingestion, policy, downloads, and the contract test with the real agent.
 
 ## Next
@@ -51,5 +51,5 @@ Alpha, for internal testing on Windows, macOS and Linux computers. The agent and
 | Report retention | Every report is kept. How long, and should older ones be thinned? |
 | Proxies | Only `HTTPS_PROXY` is honored. System proxy settings (Windows, macOS) and PAC files? |
 | Silent agents | Notify the company when an agent has not reported for 7 days? |
-| Security contact | `SECURITY.md` needs the final address before the repository is public. |
+| Security contact | Reports go through GitHub private vulnerability reporting ([SECURITY.md](../SECURITY.md)). A security email address in addition? |
 | More checks | Candidates in [checks.md](checks.md#not-in-v1-candidates); each needs a stated purpose. |

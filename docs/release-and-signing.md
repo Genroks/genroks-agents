@@ -6,7 +6,7 @@
 |---|---|
 | Build | `make dist VERSION=x.y.z`: static Go binaries for Windows, macOS and Linux (x64 and ARM64), built with `-trimpath`, plus `install.sh`, `install.ps1`, `VERSION` and `SHA256SUMS` |
 | Release | Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`, which builds `dist/` and attaches it to a GitHub release |
-| Distribution | The Genroks API serves the files (`AGENT_DIST_DIR`) or redirects to a release location (`AGENT_DOWNLOAD_BASE_URL`), see [backend-integration.md](backend-integration.md#configuration-api) |
+| Distribution | The Genroks API redirects downloads to the public GitHub release (`AGENT_DOWNLOAD_BASE_URL=https://github.com/Genroks/genroks-agents/releases/latest/download`), or serves files from `AGENT_DIST_DIR` for local testing, see [backend-integration.md](backend-integration.md#configuration-api) |
 | Integrity | The install scripts refuse a binary whose SHA-256 does not match `SHA256SUMS` |
 | Signing | **None.** The checksums come over the same channel as the binaries, so they protect against corruption, not against a compromised server |
 
