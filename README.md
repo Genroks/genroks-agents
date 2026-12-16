@@ -2,7 +2,7 @@
 
 A lightweight, read-only endpoint agent for [Genroks](https://genroks.com). It runs on Windows, macOS and Linux computers, checks a small set of security settings about once a day, and reports the facts to Genroks. Genroks evaluates them against the company's own policy and uses them as technical evidence, next to uploads, cloud integrations and platform modules.
 
-> **Status: alpha, for internal testing.** The five v1 checks, enrollment, signed reporting, the hourly schedule and `curl` installation work. Behavior on real macOS and Windows machines still has to be confirmed ([docs/testing.md](docs/testing.md)). Builds are not code signed yet. See [docs/progress.md](docs/progress.md).
+> **Status: alpha, for internal testing.** The five v1 checks, enrollment, signed reporting, the hourly schedule and `curl` installation work. Behavior on real macOS and Windows machines still has to be confirmed ([docs/testing.md](docs/testing.md)). Builds are not code signed yet; the release pipeline is ready for the certificates ([docs/release-and-signing.md](docs/release-and-signing.md)). See [docs/progress.md](docs/progress.md).
 
 ## What it is, and what it is not
 
@@ -64,6 +64,7 @@ Requires Go (version in `go.mod`). No cgo, no system libraries.
 make build && ./bin/genroks-agent scan --summary   # try it locally, nothing is sent
 make check                               # format, vet for all three OS, tests
 make dist                                # binaries, install scripts and SHA256SUMS in dist/
+make release VERSION=x.y.z               # the same plus the SBOM, as the release workflow builds it
 ```
 
 ## Documentation
@@ -78,7 +79,7 @@ make dist                                # binaries, install scripts and SHA256S
 | [docs/checks.md](docs/checks.md) | Every check per OS: method, permissions, limits |
 | [docs/privacy.md](docs/privacy.md) | What is and is not collected |
 | [docs/install.md](docs/install.md) | Installing, updating and removing |
-| [docs/release-and-signing.md](docs/release-and-signing.md) | Releases, and what code signing will need |
+| [docs/release-and-signing.md](docs/release-and-signing.md) | Releases, signing, how to verify and rebuild a release |
 | [docs/backend-integration.md](docs/backend-integration.md) | What the Genroks server does with the data |
 | [docs/development.md](docs/development.md) | Code layout, testing, adding a check |
 

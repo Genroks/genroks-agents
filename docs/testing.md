@@ -6,8 +6,9 @@ Three layers: automated tests (every change), a contract test between the agent 
 
 | What | Command | Covers |
 |---|---|---|
-| Agent | `make check` | Format, vet for Linux, macOS and Windows, all unit tests: parsers on real tool output, protocol schemas and signature vector, client, outbox, scheduling decisions, installer templates |
-| Release files | `make dist` | Builds for all six targets, install scripts, `SHA256SUMS` |
+| Agent | `make check` | Format, vet for Linux, macOS and Windows, all unit tests: parsers on real tool output, protocol schemas and signature vector, client, outbox, scheduling decisions, installer templates; and the install script signature test below |
+| Install scripts | `make test-scripts` (`sh packaging/test/signature_test.sh`); on Windows `packaging/test/signature_test.ps1` | The release signature check of `install.sh` (with every `openssl` found, LibreSSL on macOS) and `install.ps1` (Windows PowerShell 5.1 and PowerShell 7 in CI) against the same vectors from openssl, including malformed signatures; both scripts pin the same key |
+| Release files | `make release` | Builds for all six targets, install scripts, SBOM, `SHA256SUMS` (`make dist`: without the SBOM) |
 | Genroks API (genroks-v2) | `cd apps/api && npx jest src/endpoint-agent` | Schema validation, signatures, enrollment, replay and clock checks, report ingestion, policy, downloads |
 | Contract (both) | `GENROKS_AGENTS_REPO=/path/to/genroks-agents npx jest src/endpoint-agent/agent-interop` in `apps/api` | Starts the real API module on an in-memory store and runs this repository's end-to-end test against it: enroll, scan this machine, signed report, duplicate, heartbeat, unenroll, revoked |
 
@@ -74,7 +75,7 @@ Setup, once, on the machine that runs Genroks (see [install.md](install.md#test-
 On each test computer:
 
 1. In Genroks, **Endpoint agents**, **Install agent**, pick the person who uses the computer, choose the operating system and follow the steps. Keep the dialog open.
-2. Expect in the terminal: the banner, then "Downloaded and verified", "Connected to Genroks", "Installed, checks once a day", "First check sent to Genroks" and the five settings Genroks received. Expect in the dialog: "connected", then the first check with the same five settings.
+2. Expect in the terminal: the banner, then "Downloaded and verified" (for an unsigned build followed by "Unsigned release: only the SHA-256 checksum was checked"), "Connected to Genroks", "Installed, checks once a day", "First check sent to Genroks" and the five settings Genroks received. Expect in the dialog: "connected", then the first check with the same five settings.
 3. In Genroks, **Endpoint agents**: the computer is listed with its five settings, owned by the chosen person; its panel shows the facts, reasons for anything unknown or not in place, the A.8.1 status and the first check in the history. Compare with Part A. In Assets the computer has the **Agent** label.
 4. Schedule: `systemctl list-timers genroks-agent.timer` (Linux), `sudo launchctl print system/com.genroks.agent` (macOS), `schtasks /Query /TN "\Genroks\Genroks Agent" /V /FO LIST` (Windows).
 5. Scheduled context. The first scan ran from your terminal; later scans run under the OS scheduler (sandboxed systemd service, launchd daemon, Task Scheduler as SYSTEM), which can see the signed-in user's settings differently. Trigger a scheduled run (`sudo systemctl start genroks-agent.service`, `sudo launchctl kickstart -k system/com.genroks.agent`, `schtasks /Run /TN "\Genroks\Genroks Agent"`) and check `agent.log` for a clean run. On Linux, also scan once inside the same sandbox: `sudo systemd-run --pipe --wait -p ProtectHome=read-only -p ProtectSystem=full -p PrivateTmp=yes -p NoNewPrivileges=yes /usr/local/bin/genroks-agent scan`. On all systems, compare the next daily report (time in `status`) with Part A, especially the screen lock.

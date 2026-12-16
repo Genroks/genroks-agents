@@ -5,7 +5,11 @@ LDFLAGS := -s -w -X github.com/Genroks/genroks-agents/internal/version.Version=$
 
 TARGETS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
 
-.PHONY: build test vet cross-vet fmt fmt-check cross dist check clean
+# SBOM generator, pinned. "go run" fetches it through the Go module proxy and checksum database.
+CYCLONEDX_GOMOD ?= github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0
+SBOM := genroks-agent.cdx.json
+
+.PHONY: build test test-scripts vet cross-vet fmt fmt-check cross dist sums sbom release check clean
 
 ## build: the agent for this machine, in bin/
 build:
@@ -13,6 +17,10 @@ build:
 
 test:
 	$(GO) test ./...
+
+## test-scripts: the release signature check of install.sh and install.ps1 against packaging/test (needs openssl)
+test-scripts:
+	sh packaging/test/signature_test.sh
 
 vet:
 	$(GO) vet ./...
@@ -45,11 +53,27 @@ dist:
 	$(MAKE) --no-print-directory cross OUT=dist.new
 	cp packaging/install.sh packaging/install.ps1 dist.new/
 	echo "$(VERSION)" > dist.new/VERSION
-	cd dist.new && sha256sum genroks-agent-* install.sh install.ps1 VERSION > SHA256SUMS
+	$(MAKE) --no-print-directory sums OUT=dist.new
 	rm -rf dist && mv dist.new dist
 	@echo "dist/ is ready ($(VERSION))"
 
-check: fmt-check vet cross-vet test
+## sums: SHA256SUMS of the release files in $(OUT). The release workflow runs it again after signing.
+sums:
+	cd $(OUT) && sha256sum genroks-agent-* install.sh install.ps1 VERSION $(if $(wildcard $(OUT)/$(SBOM)),$(SBOM)) > SHA256SUMS
+
+## sbom: CycloneDX SBOM of the module (the modules in the six programs and the Go version) in $(OUT).
+## Package URLs without the build machine's GOOS and GOARCH, as the SBOM covers all six programs.
+sbom:
+	@mkdir -p $(OUT)
+	$(GO) run $(CYCLONEDX_GOMOD) mod -json -licenses -std -short-purls -noserial -notimestamp -output $(OUT)/$(SBOM) .
+
+## release: what the release workflow builds before signing, needs no secrets: dist plus the SBOM
+release: dist
+	$(MAKE) --no-print-directory sbom OUT=dist
+	$(MAKE) --no-print-directory sums OUT=dist
+	@echo "dist/ holds the unsigned release ($(VERSION))"
+
+check: fmt-check vet cross-vet test test-scripts
 
 clean:
 	rm -rf bin dist dist.new

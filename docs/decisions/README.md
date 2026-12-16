@@ -12,5 +12,6 @@ Each record states the context, the decision, the alternatives and the consequen
 | [0006](0006-device-identity-and-signed-requests.md) | Device keys and signed requests | Accepted |
 | [0007](0007-single-privileged-run.md) | One privileged run reads the signed-in user's settings | Accepted |
 | [0008](0008-bootstrap-install.md) | Install through a bootstrap script and the agent's own installer | Accepted |
+| [0009](0009-signed-releases.md) | Signed releases: a release key for SHA256SUMS, platform code signing for the programs | Accepted |
 
 For a new decision, copy the structure of an existing record, use the next number and add a row here.

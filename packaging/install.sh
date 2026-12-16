@@ -4,10 +4,15 @@
 #   curl -fsSL https://<server>/agent/v1/install.sh | sudo sh -s -- --server https://<server> --token gae_...
 #
 # Downloads the agent for this computer from the Genroks server, checks its
-# SHA-256 checksum, and runs "genroks-agent install", which connects the
-# computer to Genroks and schedules a daily check. The agent only reads
-# security settings: https://github.com/Genroks/genroks-agents
+# SHA-256 checksum (and the signature of the checksums when the release is
+# signed), and runs "genroks-agent install", which connects the computer to
+# Genroks and schedules a daily check. The agent only reads security settings:
+# https://github.com/Genroks/genroks-agents
 set -eu
+
+# Release key that signs SHA256SUMS: ECDSA P-256, base64 of the DER public key. install.ps1 pins the
+# same key. Empty until the first signed release (docs/release-and-signing.md).
+SUMS_PUBLIC_KEY=''
 
 SERVER=""
 TOKEN=""
@@ -33,10 +38,10 @@ fail() {
 }
 
 # Same look as the agent: color and symbols on a terminal with a UTF-8 locale, plain text otherwise.
-RED="" GREEN="" BRAND="" DIM="" RESET="" CHECK="+" CROSS="x" MARK="*"
+RED="" GREEN="" YELLOW="" BRAND="" DIM="" RESET="" CHECK="+" CROSS="x" MARK="*"
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ]; then
 	ESC=$(printf '\033')
-	RED="${ESC}[31m" GREEN="${ESC}[32m" BRAND="${ESC}[1;38;5;33m" DIM="${ESC}[2m" RESET="${ESC}[0m"
+	RED="${ESC}[31m" GREEN="${ESC}[32m" YELLOW="${ESC}[33m" BRAND="${ESC}[1;38;5;33m" DIM="${ESC}[2m" RESET="${ESC}[0m"
 	case "${LC_ALL:-${LC_CTYPE:-${LANG:-UTF-8}}}" in
 	*UTF-8* | *utf-8* | *UTF8* | *utf8*) CHECK="✓" CROSS="✗" MARK="◆" ;;
 	esac
@@ -44,6 +49,21 @@ fi
 
 done_step() {
 	printf '  %s%s%s %-34s%s%s%s\n' "$GREEN" "$CHECK" "$RESET" "$1" "$DIM" "$2" "$RESET"
+}
+
+notice() {
+	printf '  %s!%s %s\n' "$YELLOW" "$RESET" "$1"
+}
+
+# verify_signature KEY FILE SIGNATURE: succeeds when SIGNATURE (DER, as written by
+# "openssl dgst -sha256 -sign") is a valid ECDSA P-256 signature over SHA-256 of FILE by KEY.
+verify_signature() {
+	{
+		echo '-----BEGIN PUBLIC KEY-----'
+		printf '%s\n' "$1" | fold -w 64
+		echo '-----END PUBLIC KEY-----'
+	} >"$WORK/sums-key.pem"
+	openssl dgst -sha256 -verify "$WORK/sums-key.pem" -signature "$3" "$2" >/dev/null 2>&1
 }
 
 while [ $# -gt 0 ]; do
@@ -148,12 +168,36 @@ else
 		{ printf '\n'; fail "download failed from $SERVER"; }
 	curl -fsSL --proto "$PROTO" --proto-redir "$PROTO" --retry 3 -o "$WORK/SHA256SUMS" "$SERVER/agent/v1/download/SHA256SUMS" ||
 		{ printf '\n'; fail "could not download the checksums"; }
+	SIGNED=""
+	if [ -n "$SUMS_PUBLIC_KEY" ]; then
+		# An unsigned release answers 404. Any other answer that is not a valid signature stops the install.
+		SIG_STATUS=$(curl -sSL --proto "$PROTO" --proto-redir "$PROTO" --retry 3 -o "$WORK/SHA256SUMS.sig" -w '%{http_code}' "$SERVER/agent/v1/download/SHA256SUMS.sig") ||
+			SIG_STATUS=000
+		case "$SIG_STATUS" in
+		200)
+			command -v openssl >/dev/null 2>&1 || { printf '\n'; fail "openssl is needed to check the release signature"; }
+			verify_signature "$SUMS_PUBLIC_KEY" "$WORK/SHA256SUMS" "$WORK/SHA256SUMS.sig" ||
+				{ printf '\n'; fail "the release signature does not match SHA256SUMS, refusing to install"; }
+			SIGNED=1
+			;;
+		404) ;;
+		*)
+			printf '\n'
+			fail "could not download the release signature (HTTP $SIG_STATUS)"
+			;;
+		esac
+	fi
 	EXPECTED=$(awk -v n="$NAME" '$2 == n || $2 == "*" n {print $1}' "$WORK/SHA256SUMS")
 	[ -n "$EXPECTED" ] || { printf '\n'; fail "no checksum is published for $NAME"; }
 	ACTUAL=$(sha256 "$WORK/genroks-agent")
 	[ "$EXPECTED" = "$ACTUAL" ] || { printf '\n'; fail "checksum mismatch for $NAME, refusing to install"; }
 	if [ -t 1 ]; then printf '\r\033[2K'; else printf '\n'; fi
-	done_step "Downloaded and verified" "$PLATFORM, SHA-256 checked"
+	if [ -n "$SIGNED" ]; then
+		done_step "Downloaded and verified" "$PLATFORM, signature and SHA-256 checked"
+	else
+		done_step "Downloaded and verified" "$PLATFORM, SHA-256 checked"
+		notice "Unsigned release: only the SHA-256 checksum was checked"
+	fi
 fi
 chmod 0755 "$WORK/genroks-agent"
 

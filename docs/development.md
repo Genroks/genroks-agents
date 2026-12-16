@@ -4,12 +4,13 @@ Read [AGENTS.md](../AGENTS.md) first: the hard rules (read-only, no remote comma
 
 ## Setup
 
-Go as in `go.mod` and GNU make, nothing else: no cgo, no system libraries. (`npx make` runs an unrelated npm package that cannot read this Makefile.)
+Go as in `go.mod` and GNU make, nothing else: no cgo, no system libraries. `make check` also runs the install scripts' signature test, which needs the `openssl` command (present on macOS and most Linux systems); `make release` downloads the pinned SBOM generator. (`npx make` runs an unrelated npm package that cannot read this Makefile.)
 
 ```sh
 make build && ./bin/genroks-agent scan --summary   # what this machine would report; nothing is sent
 make check                               # format, vet for Linux, macOS and Windows, tests
 make dist VERSION=0.1.0-test             # release files in dist/ (replaced only when the build succeeds)
+make release VERSION=0.1.0-test          # the same plus the SBOM: the unsigned release, as the release workflow builds it
 ```
 
 ## Layout
@@ -56,6 +57,7 @@ Follow [checks.md](checks.md#adding-a-check): schema and example first, then Go 
 | Client | `internal/client`: a local HTTPS server checks every signature |
 | Agent | `internal/agent`: enrollment, outbox, scheduling decisions against a fake server |
 | End to end | `internal/agent/e2e_test.go` (build tag `e2e`), against a real Genroks API, see [testing.md](testing.md) |
+| Install scripts | `packaging/test`: the release signature check of `install.sh` and `install.ps1` against shared vectors made with openssl |
 
 The manual plan for real computers is in [testing.md](testing.md).
 

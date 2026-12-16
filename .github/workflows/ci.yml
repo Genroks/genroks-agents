@@ -34,6 +34,17 @@ jobs:
           $errors = $null
           [System.Management.Automation.Language.Parser]::ParseFile("$PWD\packaging\install.ps1", [ref]$null, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { $errors; exit 1 }
+      - name: Release signature check of install.sh (system openssl, LibreSSL on macOS)
+        if: runner.os != 'Windows'
+        run: sh packaging/test/signature_test.sh
+      - name: Release signature check of install.ps1 (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./packaging/test/signature_test.ps1
+      - name: Release signature check of install.ps1 (PowerShell 7)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/test/signature_test.ps1
 
   lint:
     name: Format, cross vet, cross build, shell
@@ -45,9 +56,10 @@ jobs:
           go-version-file: go.mod
       - run: make fmt-check
       - run: make cross-vet
-      - run: make dist
+      - name: Unsigned release files, as the release workflow builds them (dist and SBOM)
+        run: make release
       - name: shellcheck
-        run: shellcheck packaging/install.sh
+        run: shellcheck packaging/install.sh packaging/test/signature_test.sh
 
   vulnerabilities:
     name: Dependency vulnerabilities

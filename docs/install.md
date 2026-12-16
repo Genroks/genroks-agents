@@ -9,6 +9,7 @@ The agent installs with one command that an administrator copies from Genroks. I
 | Versions | Windows 10 and 11 | macOS versions supported by Apple | systemd-based distributions; all checks on Debian and Ubuntu |
 | Processors | x64, ARM64 | Apple silicon, Intel | x86-64, ARM64 |
 | Rights to install | PowerShell "Run as administrator" | `sudo` | `sudo` |
+| Tools | Windows PowerShell 5.1 or later; .NET Framework 4.7 or later to check signed releases | built in | `curl`; `openssl` to check signed releases |
 | Network | Outbound HTTPS to the Genroks API, no inbound ports. Proxies: only `HTTPS_PROXY` in the agent's environment for now, not system proxy settings. | same | same |
 
 ## Install
@@ -31,7 +32,7 @@ Each command contains a one-time token: it works on one computer, once, for 7 da
 
 What the command does:
 
-1. Downloads the agent for the operating system and processor from the Genroks server and refuses it unless its SHA-256 checksum matches the published `SHA256SUMS`.
+1. Downloads the agent for the operating system and processor from the Genroks server and refuses it unless its SHA-256 checksum matches the published `SHA256SUMS`. For a signed release it first checks the signature of `SHA256SUMS` with the release key pinned in the script and stops if the signature does not verify. For an unsigned release it says so: "Unsigned release: only the SHA-256 checksum was checked" ([release-and-signing.md](release-and-signing.md)).
 2. Runs `genroks-agent install`, which
    - creates a key pair for this computer (the private key never leaves it) and enrolls with the token,
    - copies the program to its fixed location,
@@ -47,6 +48,7 @@ In the terminal, the installer shows each step and then exactly what Genroks rec
     Read-only security checks for Genroks
 
   ✓ Downloaded and verified            macOS, Apple silicon, SHA-256 checked
+  ! Unsigned release: only the SHA-256 checksum was checked
   ✓ Connected to Genroks               device cm0example0device0id0000
   ✓ Installed, checks once a day       /usr/local/bin/genroks-agent
   ✓ First check sent to Genroks        5 of 5 settings read
@@ -68,7 +70,7 @@ In the terminal, the installer shows each step and then exactly what Genroks rec
   Remove      sudo genroks-agent uninstall
 ```
 
-Colors and symbols appear only in a terminal; piped output and logs stay plain text. `NO_COLOR=1` turns colors off.
+Colors and symbols appear only in a terminal; piped output and logs stay plain text. `NO_COLOR=1` turns colors off. A signed release shows "signature and SHA-256 checked" instead, without the notice.
 
 ### Where it lives
 
@@ -106,7 +108,7 @@ sudo ./genroks-agent-linux-amd64 install --server https://<server> --token gae_.
 .\install.ps1 -Server https://<server> -Token gae_... -Binary .\genroks-agent-windows-amd64.exe
 ```
 
-Check the file against `SHA256SUMS` from the same release first.
+Check the file against `SHA256SUMS` from the same release first, and `SHA256SUMS` against its signature when the release is signed ([release-and-signing.md](release-and-signing.md#verify-a-release-by-hand)).
 
 ## Update
 
@@ -148,6 +150,10 @@ For testing on a local network, the Genroks API can serve the release files itse
 | "did not accept the enrollment token" | The token is wrong, expired (7 days) or already used. Create a new command in Genroks. |
 | "the server address must use https" | The command was edited, or a test server uses http without `--allow-insecure-http`. |
 | "needs administrator rights" | Run with `sudo`, or from PowerShell opened with "Run as administrator". |
+| "Unsigned release: only the SHA-256 checksum was checked" | The release has no signature yet (test and development releases). The checksum guards against damaged downloads, not against changed files. |
+| "the release signature does not match SHA256SUMS" | The checksums are not the ones the release key signed: the download was changed, or mixed files from two releases. Nothing was installed. Try again later; report it if it repeats. |
+| "could not download the release signature" | The server answered with an error instead of the signature or "not found". Check the network or proxy and run the command again. |
+| "openssl is needed to check the release signature" | Linux without the `openssl` command: install it (`sudo apt-get install openssl` or `sudo dnf install openssl`) and run the command again. |
 | Report waiting, "will retry" in `status` | Genroks could not be reached. Reports wait in the outbox (up to 10) and are sent at the next hourly run. Behind a proxy, set `HTTPS_PROXY` for the agent's schedule. |
 | "device clock differs" | The computer's clock is more than 5 minutes off. The agent corrects for this automatically once; fix the clock if it repeats. |
 | "this device was revoked" | Revoked in Genroks. Reconnect with a new command and `--reenroll`, or uninstall. |

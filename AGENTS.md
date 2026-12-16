@@ -34,12 +34,13 @@ A lightweight, read-only collector for Windows, macOS and Linux. It observes a f
 | `internal/client/` | Signed HTTPS client |
 | `internal/state/` | Paths, config, key, state, outbox, lock |
 | `internal/install/` | Copy the program, register systemd / launchd / Task Scheduler |
-| `packaging/` | `install.sh` and `install.ps1` bootstrap scripts |
+| `packaging/` | `install.sh` and `install.ps1` bootstrap scripts, their signature tests (`packaging/test`) |
 | `docs/` | Architecture, decisions, protocol, checks, privacy, install, testing, progress |
 
 ## Working agreement
 
-- `make check` before finishing (format, vet on all three OS, tests). `make dist` when touching packaging.
+- `make check` before finishing (format, vet on all three OS, tests, install script signature test). `make release` when touching packaging or the release workflow.
+- The release key pinned in `install.sh` and `install.ps1` changes only through the key ceremony in [docs/release-and-signing.md](docs/release-and-signing.md). Signing secrets live in GitHub, never in the repository.
 - Keep [docs/progress.md](docs/progress.md) current. Record decisions as ADRs in `docs/decisions/`.
 - Parser tests use real tool output, never the network or the real machine.
 - Go lives in `~/sdk/go` on the original author's machine. Add `~/sdk/go/bin` to PATH if `go` is missing.

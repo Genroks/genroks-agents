@@ -1,32 +1,413 @@
 name: Release
 
-# Builds the files the Genroks server publishes for installation (binaries for
-# six targets, the install scripts, VERSION and SHA256SUMS) and attaches them
-# to a GitHub release. Builds are not code signed yet: see
-# docs/release-and-signing.md.
+# For every tag vX.Y.Z: build the release files (make release: binaries for six targets, install
+# scripts, VERSION, SBOM, SHA256SUMS), sign what the configured secrets allow, attest build
+# provenance and publish the GitHub release. A signing job whose secrets are not set skips with a
+# notice, so releases stay unsigned until the certificates and the release key exist.
+# Secrets, key ceremony and manual verification: docs/release-and-signing.md, ADR 0009.
 
 on:
   push:
     tags: ['v*']
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
+  build:
+    name: Build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - name: Check the tag
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Release tags look like v1.2.3 or v1.2.3-rc.1."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # No build cache in release builds: a cache written by another workflow must not reach them.
+          cache: false
       - name: Test
         run: go test ./...
-      - name: Build dist
-        run: make dist VERSION=${GITHUB_REF_NAME#v}
-      - name: Publish release
+      - name: Build the release files
+        run: make release VERSION="${GITHUB_REF_NAME#v}"
+      - name: Record how to rebuild
+        run: |
+          {
+            echo "### Unsigned build"
+            echo
+            echo "Rebuild with \`GOTOOLCHAIN=$(go env GOVERSION) make release VERSION=${GITHUB_REF_NAME#v} COMMIT=$(git rev-parse --short HEAD)\` at commit $(git rev-parse HEAD) (docs/release-and-signing.md)."
+            echo
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build
+          path: dist/
+          if-no-files-found: error
+
+  sign-macos:
+    name: Sign and notarize (macOS)
+    needs: build
+    runs-on: macos-latest
+    environment: release
+    timeout-minutes: 60
+    permissions: {}
+    outputs:
+      signed: ${{ steps.secrets.outputs.enabled }}
+    steps:
+      - name: Check the signing secrets
+        id: secrets
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          missing=()
+          for name in MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD MACOS_NOTARY_KEY MACOS_NOTARY_KEY_ID MACOS_NOTARY_ISSUER_ID; do
+            if [ -z "${!name}" ]; then missing+=("$name"); fi
+          done
+          if [ "${#missing[@]}" -eq 5 ]; then
+            echo "::notice title=macOS signing skipped::No macOS signing secrets are set. The darwin binaries stay unsigned and are not notarized (docs/release-and-signing.md)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          elif [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error title=macOS signing incomplete::Set all macOS signing secrets or none. Missing: ${missing[*]}"
+            exit 1
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.secrets.outputs.enabled == 'true'
+        with:
+          name: build
+          path: dist
+      - name: Import the Developer ID certificate into a temporary keychain
+        if: steps.secrets.outputs.enabled == 'true'
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          umask 077
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -f pkcs12 -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          echo "KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+      - name: Sign with the hardened runtime and a secure timestamp
+        if: steps.secrets.outputs.enabled == 'true'
+        run: |
+          identity=$(security find-identity -v -p codesigning "$KEYCHAIN" | awk '/"Developer ID Application: / {print $2}')
+          if [ "$(printf '%s\n' "$identity" | grep -c .)" -ne 1 ]; then
+            echo "::error::The certificate must contain exactly one Developer ID Application identity."
+            exit 1
+          fi
+          for file in dist/genroks-agent-darwin-amd64 dist/genroks-agent-darwin-arm64; do
+            chmod 0755 "$file"
+            codesign --force --sign "$identity" --keychain "$KEYCHAIN" --options runtime --timestamp --identifier com.genroks.agent "$file"
+          done
+      - name: Notarize
+        if: steps.secrets.outputs.enabled == 'true'
+        env:
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          umask 077
+          printf '%s\n' "$MACOS_NOTARY_KEY" > "$RUNNER_TEMP/notary-key.p8"
+          auth=(--key "$RUNNER_TEMP/notary-key.p8" --key-id "$MACOS_NOTARY_KEY_ID" --issuer "$MACOS_NOTARY_ISSUER_ID")
+          mkdir "$RUNNER_TEMP/notarize"
+          cp dist/genroks-agent-darwin-amd64 dist/genroks-agent-darwin-arm64 "$RUNNER_TEMP/notarize/"
+          ditto -c -k --keepParent "$RUNNER_TEMP/notarize" "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" "${auth[@]}" --wait --output-format json > "$RUNNER_TEMP/notary.json" || true
+          cat "$RUNNER_TEMP/notary.json"
+          status=$(plutil -extract status raw -o - "$RUNNER_TEMP/notary.json" 2>/dev/null || echo unknown)
+          id=$(plutil -extract id raw -o - "$RUNNER_TEMP/notary.json" 2>/dev/null || true)
+          if [ -n "$id" ]; then
+            xcrun notarytool log "$id" "${auth[@]}" "$RUNNER_TEMP/notary-log.json" && cat "$RUNNER_TEMP/notary-log.json"
+          fi
+          if [ "$status" != Accepted ]; then
+            echo "::error::Notarization did not succeed (status: $status)."
+            exit 1
+          fi
+      - name: Verify
+        if: steps.secrets.outputs.enabled == 'true'
+        run: |
+          for file in dist/genroks-agent-darwin-amd64 dist/genroks-agent-darwin-arm64; do
+            codesign --verify --strict --verbose=2 "$file"
+            details=$(codesign --display --verbose=4 "$file" 2>&1)
+            printf '%s\n' "$details"
+            if ! grep -q '^Authority=Developer ID Application: ' <<< "$details"; then
+              echo "::error::$file is not signed with a Developer ID Application certificate."
+              exit 1
+            fi
+            if ! grep -q '^Timestamp=' <<< "$details"; then
+              echo "::error::$file has no secure timestamp."
+              exit 1
+            fi
+            if ! grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\([^)]*runtime' <<< "$details"; then
+              echo "::error::$file is not signed with the hardened runtime."
+              exit 1
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.secrets.outputs.enabled == 'true'
+        with:
+          name: signed-macos
+          path: |
+            dist/genroks-agent-darwin-amd64
+            dist/genroks-agent-darwin-arm64
+          if-no-files-found: error
+      - name: Remove the keychain and key files
+        if: always() && steps.secrets.outputs.enabled == 'true'
+        run: |
+          if [ -n "${KEYCHAIN:-}" ]; then security delete-keychain "$KEYCHAIN" || true; fi
+          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary-key.p8"
+
+  sign-windows:
+    name: Sign (Windows)
+    needs: build
+    runs-on: windows-latest
+    environment: release
+    timeout-minutes: 30
+    permissions: {}
+    outputs:
+      signed: ${{ steps.secrets.outputs.enabled }}
+    steps:
+      - name: Check the signing secrets
+        id: secrets
+        shell: bash
+        env:
+          WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          missing=()
+          for name in WINDOWS_CERTIFICATE_PFX WINDOWS_CERTIFICATE_PASSWORD; do
+            if [ -z "${!name}" ]; then missing+=("$name"); fi
+          done
+          if [ "${#missing[@]}" -eq 2 ]; then
+            echo "::notice title=Windows signing skipped::No Windows signing secrets are set. The Windows binaries stay unsigned (docs/release-and-signing.md)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          elif [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error title=Windows signing incomplete::Set all Windows signing secrets or none. Missing: ${missing[*]}"
+            exit 1
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.secrets.outputs.enabled == 'true'
+        with:
+          name: build
+          path: dist
+      - name: Sign with a timestamp
+        if: steps.secrets.outputs.enabled == 'true'
+        shell: powershell
+        env:
+          WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_PFX))
+          $password = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $imported = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item -LiteralPath $pfx
+          $certificate = @($imported | Where-Object { $_.HasPrivateKey })
+          if ($certificate.Count -ne 1) { throw 'The PFX must contain exactly one certificate with its private key.' }
+          Add-Content -Path $env:GITHUB_ENV -Value "THUMBPRINT=$($certificate[0].Thumbprint)"
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Where-Object { $_.Directory.Parent.Name -match '^\d+(\.\d+){3}$' } |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending |
+            Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe not found' }
+          Add-Content -Path $env:GITHUB_ENV -Value "SIGNTOOL=$($signtool.FullName)"
+          $files = @('dist\genroks-agent-windows-amd64.exe', 'dist\genroks-agent-windows-arm64.exe')
+          & $signtool.FullName sign /fd SHA256 /sha1 $certificate[0].Thumbprint /tr $env:TIMESTAMP_URL /td SHA256 /d 'Genroks Agent' /du 'https://github.com/Genroks/genroks-agents' @files
+          if ($LASTEXITCODE -ne 0) { throw "signtool sign failed with exit code $LASTEXITCODE" }
+      - name: Verify
+        if: steps.secrets.outputs.enabled == 'true'
+        shell: powershell
+        run: |
+          $files = @('dist\genroks-agent-windows-amd64.exe', 'dist\genroks-agent-windows-arm64.exe')
+          & $env:SIGNTOOL verify /pa /v @files
+          if ($LASTEXITCODE -ne 0) { throw "signtool verify failed with exit code $LASTEXITCODE" }
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file
+            if ($signature.Status -ne 'Valid') { throw "${file}: signature status $($signature.Status)" }
+            if (-not $signature.TimeStamperCertificate) { throw "${file}: the signature has no timestamp" }
+            Write-Output "${file}: signed by $($signature.SignerCertificate.Subject), timestamp by $($signature.TimeStamperCertificate.Subject)"
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.secrets.outputs.enabled == 'true'
+        with:
+          name: signed-windows
+          path: |
+            dist/genroks-agent-windows-amd64.exe
+            dist/genroks-agent-windows-arm64.exe
+          if-no-files-found: error
+      - name: Remove the certificate
+        if: always() && steps.secrets.outputs.enabled == 'true'
+        shell: powershell
+        run: |
+          if ($env:THUMBPRINT) {
+            try { Remove-Item -LiteralPath "Cert:\CurrentUser\My\$env:THUMBPRINT" -DeleteKey }
+            catch { Write-Warning "Could not remove the certificate: $($_.Exception.Message)" }
+          }
+          Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'codesign.pfx') -ErrorAction SilentlyContinue
+
+  assemble:
+    name: Checksums and release signature
+    needs: [build, sign-macos, sign-windows]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.sign-macos.outputs.signed == 'true'
+        with:
+          name: signed-macos
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.sign-windows.outputs.signed == 'true'
+        with:
+          name: signed-windows
+          path: dist
+      - name: Checksums of the final files
+        run: make sums OUT=dist
+      - name: Install scripts pin the same release key
+        run: sh packaging/test/signature_test.sh
+      - name: Check the signing secret
+        id: secrets
+        env:
+          SUMS_SIGNING_KEY: ${{ secrets.SUMS_SIGNING_KEY }}
+        run: |
+          if [ -n "$SUMS_SIGNING_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=SHA256SUMS not signed::SUMS_SIGNING_KEY is not set. The release has no SHA256SUMS.sig, so the install scripts check checksums only (docs/release-and-signing.md)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sign SHA256SUMS
+        if: steps.secrets.outputs.enabled == 'true'
+        env:
+          SUMS_SIGNING_KEY: ${{ secrets.SUMS_SIGNING_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$SUMS_SIGNING_KEY" > "$RUNNER_TEMP/sums-signing-key.pem"
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/sums-signing-key.pem" -out dist/SHA256SUMS.sig dist/SHA256SUMS
+          rm -f "$RUNNER_TEMP/sums-signing-key.pem"
+      - name: Check the signature with the key the install scripts pin
+        if: steps.secrets.outputs.enabled == 'true'
+        run: |
+          key=$(sed -n "s|^SUMS_PUBLIC_KEY='\(.*\)'\$|\1|p" packaging/install.sh)
+          if [ -z "$key" ]; then
+            echo "::warning title=No pinned release key::SHA256SUMS is signed, but packaging/install.sh pins no release key, so installs cannot check the signature (docs/release-and-signing.md)."
+            exit 0
+          fi
+          # The same function install.sh runs on every computer. It writes a temporary key file to $WORK.
+          export WORK="$RUNNER_TEMP"
+          sed -n '/^verify_signature() {$/,/^}$/p' packaging/install.sh > "$WORK/verify_signature.sh"
+          # shellcheck source=/dev/null
+          . "$WORK/verify_signature.sh"
+          if ! verify_signature "$key" dist/SHA256SUMS dist/SHA256SUMS.sig; then
+            echo "::error::SHA256SUMS.sig does not verify with the key pinned in the install scripts: every install would refuse this release."
+            exit 1
+          fi
+      - name: Summary
+        env:
+          MACOS_SIGNED: ${{ needs.sign-macos.outputs.signed }}
+          WINDOWS_SIGNED: ${{ needs.sign-windows.outputs.signed }}
+          SUMS_SIGNED: ${{ steps.secrets.outputs.enabled }}
+        run: |
+          state() { if [ "$1" = true ]; then echo "$2"; else echo "unsigned, secrets not set"; fi; }
+          {
+            echo "### Release files"
+            echo
+            echo "| Files | Signing |"
+            echo "|---|---|"
+            echo "| macOS programs | $(state "$MACOS_SIGNED" "Developer ID, hardened runtime, notarized") |"
+            echo "| Windows programs | $(state "$WINDOWS_SIGNED" "Authenticode with timestamp") |"
+            echo "| SHA256SUMS | $(state "$SUMS_SIGNED" "SHA256SUMS.sig, release key") |"
+            echo
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+
+  attest:
+    name: Build provenance
+    needs: [sign-macos, sign-windows, assemble]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build
+          path: build
+      - name: Attest the release files
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: release/SHA256SUMS
+      # Signing changes the programs. Attesting the unsigned build too lets anyone compare a rebuild.
+      - name: Attest the unsigned build
+        if: needs.sign-macos.outputs.signed == 'true' || needs.sign-windows.outputs.signed == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: build/SHA256SUMS
+
+  publish:
+    name: Publish
+    needs: [assemble, attest]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag

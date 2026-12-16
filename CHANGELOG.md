@@ -4,6 +4,17 @@ Notable changes to the agent and the protocol. Format: [Keep a Changelog](https:
 
 ## [Unreleased]
 
+### Added
+- Release pipeline ready for signing (ADR 0009). Every release now includes a CycloneDX SBOM (`genroks-agent.cdx.json`, listed in `SHA256SUMS`) and GitHub build provenance attestations. Jobs for macOS signing and notarization, Windows signing and a signature of `SHA256SUMS` (`SHA256SUMS.sig`) run when their secrets are set and skip with a notice otherwise, so releases stay unsigned until the certificates and the release key exist.
+- `make release` builds the unsigned release locally (dist plus SBOM), `make sums` and `make sbom` build parts of it, and `make check` also runs the signature test of the install scripts.
+- Signature test vectors for the install scripts, run with OpenSSL and LibreSSL and with Windows PowerShell 5.1 and PowerShell 7 in CI.
+
+### Changed
+- The release workflow is split into jobs with least-privilege permissions, pins every action to a commit SHA, checks the tag format and builds without the Go cache.
+
+### Security
+- `install.sh` and `install.ps1` check the signature of `SHA256SUMS` against a pinned release key when a key is pinned and the release is signed, and refuse a signature that does not verify. Unsigned releases install as before, with a notice that only the checksum was checked. No key is pinned yet.
+
 ## [0.1.0] - 2026-12-13
 
 First release, for internal testing by Genroks staff. Builds are not code signed yet ([docs/release-and-signing.md](docs/release-and-signing.md)).

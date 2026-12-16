@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-11.
+Last updated: 2026-12-16.
 
 ## Status
 
@@ -17,6 +17,7 @@ Alpha, for internal testing on Windows, macOS and Linux computers. The agent and
 - Hourly OS schedule (systemd timer, LaunchDaemon, Task Scheduler as SYSTEM); scans due every 24 hours plus jitter; heartbeat after 4 hours without contact; outbox of up to 10 reports; revoked devices stay idle.
 - Installer (`genroks-agent install`, update by running it again, `--reenroll`, `uninstall`) and `curl` and PowerShell bootstrap scripts with checksum verification (ADR 0008).
 - CI on all three operating systems, release workflow, `make dist`.
+- Release pipeline ready for signing (ADR 0009): every release gets a CycloneDX SBOM and GitHub build provenance attestations; macOS signing and notarization, Windows signing and the signature of `SHA256SUMS` run once their secrets exist and skip with a notice until then. The install scripts check `SHA256SUMS.sig` against a pinned release key (none pinned yet) and say when a release is unsigned. `make release` builds the unsigned release locally; signature tests run on all three operating systems (OpenSSL, LibreSSL, Windows PowerShell 5.1 and PowerShell 7).
 - End-to-end test (`-tags e2e`) used by the contract test in genroks-v2.
 - Terminal output for people: steps with color and symbols (plain text when piped), the settings Genroks received after install, `status`, `uninstall`, and `scan --summary` in plain words.
 
@@ -37,7 +38,7 @@ Alpha, for internal testing on Windows, macOS and Linux computers. The agent and
 
 1. Run the manual plan on the three test computers; turn every finding into a parser test and a fix; remove **(verify)** marks that are confirmed.
 2. Apply the migrations on the shared test environment and test the install commands there.
-3. Code signing and notarization ([release-and-signing.md](release-and-signing.md)) before any customer computer.
+3. Signing before any customer computer ([release-and-signing.md](release-and-signing.md#what-still-waits)): Apple Developer ID and an App Store Connect API key, a Windows code signing certificate, the release key ceremony, `SHA256SUMS.sig` served by the Genroks API; then the first signed release, checked on real Windows and macOS computers, and a mandatory signature in the install scripts.
 4. Windows screen lock through sleep and "require sign-in on wake".
 5. Notify admins when a computer stops reporting or a setting stops being in place; show outdated agent versions on the Endpoint agents page.
 
@@ -47,6 +48,7 @@ Alpha, for internal testing on Windows, macOS and Linux computers. The agent and
 |---|---|
 | Company-specific thresholds | Screen lock delay and signature age are Genroks defaults (15 minutes, 7 days). Configurable per company? Where in the UI? |
 | Update mechanism | Install command again (today), deployment tools, or a signed self-update ([release-and-signing.md](release-and-signing.md#updates)) |
+| Windows signing provider | A `.pfx` from a CA (rarely possible since keys must be in hardware), a hardware token, or a cloud signing service. The sign command in the release workflow follows the choice ([release-and-signing.md](release-and-signing.md#windows)) |
 | Key protection on Windows | The device key is a file readable by SYSTEM and Administrators. DPAPI (machine scope) or TPM-backed keys would raise the bar. |
 | Report retention | Every report is kept. How long, and should older ones be thinned? |
 | Proxies | Only `HTTPS_PROXY` is honored. System proxy settings (Windows, macOS) and PAC files? |
